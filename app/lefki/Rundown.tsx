@@ -112,7 +112,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
   const doneCount = cues.filter((c) => c.status === 'done').length;
 
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, gridColumn: '1 / -1' }}>
+    <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0, boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Πρόγραμμα βραδιάς (μόνο εσύ το αλλάζεις)</h2>
         <span style={{ color: C.dim, fontSize: 13 }}>{doneCount}/{cues.length} έγιναν</span>
@@ -124,12 +124,12 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
       </div>
 
       {/* Λίστα */}
-      <div style={{ display: 'grid', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}>
         {visible.map((c) => {
           const st = c.status;
           const color = st === 'done' ? C.green : st === 'failed' ? C.red : st === 'skipped' ? C.dim : st === 'running' ? C.amber : C.text;
           return (
-            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10, background: c.id === next?.id ? '#1b2540' : 'transparent', border: `1px solid ${C.line}`, opacity: st === 'done' || st === 'skipped' ? 0.6 : 1 }}>
+            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 10, background: c.id === next?.id ? '#1b2540' : 'transparent', border: `1px solid ${C.line}`, opacity: st === 'done' || st === 'skipped' ? 0.6 : 1 }}>
               <div style={{ width: 54, fontWeight: 800, color }}>{hhmm(c.at)}</div>
               <div style={{ fontSize: 18 }}>{KIND[c.kind]?.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>

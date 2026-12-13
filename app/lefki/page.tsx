@@ -26,7 +26,7 @@ const C = {
   bg: '#0b0f1a', card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0',
   red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6',
 };
-const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18 };
+const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0, overflowWrap: 'anywhere', boxSizing: 'border-box' };
 const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 800, color: C.text };
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 16, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
@@ -243,7 +243,7 @@ export default function LefkiPage() {
   const sayOnAir = next?.kind === 'note' ? next.payload?.text : null;
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden' }}>
       {/* Κεφαλίδα */}
       <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#0b0f1aee', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: 20 }}>🤍 Λευκή Νύχτα <span style={{ color: C.red }}>REDIE 969</span></div>
@@ -253,7 +253,7 @@ export default function LefkiPage() {
         <a href="/logout" style={{ color: C.dim, fontSize: 13 }}>Έξοδος</a>
       </div>
 
-      <div style={{ padding: 18, display: 'grid', gap: 16, maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, maxWidth: 900, margin: '0 auto', boxSizing: 'border-box', width: '100%' }}>
         {/* 1. Κατάσταση */}
         <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, background: health === 'ok' ? '#0f2a1a' : health === 'warn' ? '#2a2110' : health === 'bad' ? '#2a1010' : C.card, borderColor: health === 'ok' ? C.green : health === 'warn' ? C.amber : health === 'bad' ? C.red : C.line }}>
           <div style={{ fontSize: 34 }}>{health === 'ok' ? '✅' : health === 'warn' ? '⚠️' : health === 'bad' ? '❌' : '…'}</div>
