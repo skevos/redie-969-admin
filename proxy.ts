@@ -11,6 +11,8 @@ function isPublic(pathname: string): boolean {
   if (pathname.startsWith('/api/auth/')) return true;
   // Αυτόματο πρόγραμμα Λευκής Νύχτας: το route ελέγχει μόνο του το CRON_SECRET
   if (pathname === '/api/lefki/tick') return true;
+  // Κουμπί χορηγού στην εφαρμογή: μετράει το κλικ και πάει στο μαγαζί
+  if (pathname.startsWith('/go/')) return true;
   for (const p of ['/login', '/logout', '/app', '/producer-chat', '/site']) {
     if (pathname === p || pathname.startsWith(p + '/')) return true;
   }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
-import { claimAndRun } from '../../../lib/lefkiRunner';
+import { claimAndRun, fillText, Sponsor } from '../../../lib/lefkiRunner';
 import { jsonError, requireAdmin } from '../../../lib/serverAuth';
 
 export const runtime = 'nodejs';
@@ -17,19 +17,29 @@ export const maxDuration = 60;
 // POST   {action:'delete', id}         → σβήσιμο (owner, admin)
 // POST   {action:'reset', id}          → ξανά «σε αναμονή» (owner, admin)
 
-const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note'];
+const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note', 'chat_sponsor_on', 'chat_sponsor_off'];
 
 export async function GET(req: NextRequest) {
   const s = await requireAdmin(req);
   if (s instanceof NextResponse) return s;
   const db = getSupabaseAdmin();
-  const [{ data: cues, error }, { data: cfg }, { data: presets }] = await Promise.all([
-    db.from('lefki_cues').select('id, at, kind, label, payload, status, result, done_at, run_by').order('at', { ascending: true }).order('id', { ascending: true }),
+  const [{ data: cues, error }, { data: cfg }, { data: presets }, { data: sponsors }] = await Promise.all([
+    db.from('lefki_cues').select('id, at, kind, label, payload, status, result, done_at, run_by, slot, sponsor_id').order('at', { ascending: true }).order('id', { ascending: true }),
     db.from('lefki_config').select('auto_enabled, updated_at, updated_by').eq('id', 1).maybeSingle(),
     db.from('lefki_presets').select('id, kind, label, title, body, sort').order('kind', { ascending: false }).order('sort', { ascending: true }).order('id', { ascending: true }),
+    db.from('lefki_sponsors').select('*').order('id', { ascending: true }),
   ]);
   if (error) return jsonError(error.message, 500);
-  return NextResponse.json({ cues: cues || [], presets: presets || [], auto: !!cfg?.auto_enabled, autoBy: cfg?.updated_by || null, role: s.role, name: s.name });
+  const all = (sponsors || []) as Sponsor[];
+  // Για εμφάνιση: τα κείμενα με το όνομα του χορηγού ήδη μέσα (ό,τι μένει [κενό] φαίνεται ως ⚠️)
+  const shown = (cues || []).map((c: any) => {
+    const sp = c.sponsor_id ? all.find((x) => x.id === c.sponsor_id) || null : null;
+    const p = { ...(c.payload || {}) };
+    for (const k of ['title', 'body', 'text']) if (typeof p[k] === 'string') p[k] = fillText(p[k], sp, all);
+    return { ...c, payload: p, raw_payload: c.payload, sponsor_name: sp?.name || null };
+  });
+  const isEditor = s.role === 'owner' || s.role === 'admin';
+  return NextResponse.json({ cues: shown, presets: presets || [], sponsors: isEditor ? all : all.map((x) => ({ id: x.id, name: x.name })), auto: !!cfg?.auto_enabled, autoBy: cfg?.updated_by || null, role: s.role, name: s.name });
 }
 
 export async function POST(req: NextRequest) {
@@ -75,6 +85,34 @@ export async function POST(req: NextRequest) {
     };
     if (!row.title || !row.body) return jsonError('Λείπει τίτλος ή μήνυμα', 400);
     const { error } = pr.id ? await db.from('lefki_presets').update(row).eq('id', pr.id) : await db.from('lefki_presets').insert(row);
+    if (error) return jsonError(error.message, 500);
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b?.action === 'sponsor_save') {
+    const sp = b.sponsor || {};
+    const clean = (v: any) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const link = clean(sp.link_url);
+    if (link && !/^https?:\/\//i.test(link)) return jsonError('Ο σύνδεσμος πρέπει να ξεκινάει με https://', 400);
+    const row = { name: String(sp.name || '').trim(), link_url: link, logo_url: clean(sp.logo_url), prize: clean(sp.prize), air_line: clean(sp.air_line), chat_text: clean(sp.chat_text) };
+    if (!row.name) return jsonError('Λείπει το όνομα', 400);
+    const { error } = sp.id ? await db.from('lefki_sponsors').update(row).eq('id', sp.id) : await db.from('lefki_sponsors').insert(row);
+    if (error) return jsonError(error.message, 500);
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b?.action === 'sponsor_delete') {
+    const { error } = await db.from('lefki_sponsors').delete().eq('id', Number(b.id));
+    if (error) return jsonError(error.message, 500);
+    return NextResponse.json({ ok: true });
+  }
+
+  // Βάζει χορηγό σε μια ώρα παιχνιδιού: όλες οι γραμμές της ώρας παίρνουν αυτόν τον χορηγό
+  if (b?.action === 'slot_assign') {
+    const slot = Number(b.slot);
+    if (!slot) return jsonError('Bad slot', 400);
+    const sponsorId = b.sponsor_id ? Number(b.sponsor_id) : null;
+    const { error } = await db.from('lefki_cues').update({ sponsor_id: sponsorId }).eq('slot', slot);
     if (error) return jsonError(error.message, 500);
     return NextResponse.json({ ok: true });
   }

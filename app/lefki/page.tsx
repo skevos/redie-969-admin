@@ -20,6 +20,7 @@ type Poll = {
   id: number; question: string; option_1: string; option_2: string; option_3: string | null; option_4: string | null;
   is_active: boolean; sponsor_name: string | null; countdown_end: string | null; show_results: boolean | null; created_at: string;
 };
+type SponsorRow = { id: number; name: string; link_url?: string | null; logo_url?: string | null; prize?: string | null; air_line?: string | null; chat_text?: string | null };
 type Preset = { id: number; kind: 'planned' | 'emergency'; label: string; title: string; body: string; sort: number };
 
 const C = {
@@ -68,6 +69,7 @@ export default function LefkiPage() {
   // ── Πρόγραμμα βραδιάς + έτοιμες ειδοποιήσεις + ρόλος
   const [cues, setCues] = useState<Cue[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
+  const [sponsors, setSponsors] = useState<SponsorRow[]>([]);
   const [auto, setAuto] = useState(false);
   const [role, setRole] = useState('');
   const [me, setMe] = useState('');
@@ -75,7 +77,7 @@ export default function LefkiPage() {
     try {
       const r = await fetch('/api/lefki/cues', { credentials: 'same-origin', cache: 'no-store' });
       const j = await r.json();
-      if (r.ok) { setCues(j.cues || []); setPresets(j.presets || []); setAuto(!!j.auto); setRole(j.role || ''); setMe(j.name || ''); }
+      if (r.ok) { setCues(j.cues || []); setPresets(j.presets || []); setSponsors(j.sponsors || []); setAuto(!!j.auto); setRole(j.role || ''); setMe(j.name || ''); }
     } catch {}
   }, []);
   useEffect(() => { loadCues(); const t = setInterval(loadCues, 5000); return () => clearInterval(t); }, [loadCues]);
@@ -194,6 +196,36 @@ export default function LefkiPage() {
     await postCue({ action: 'preset_delete', id: p.id }); loadCues();
   }
 
+  // ── Χορηγοί βραδιάς (owner/admin)
+  const EMPTY_SP = { id: 0, name: '', link_url: '', logo_url: '', prize: '', air_line: '', chat_text: '' };
+  const [spEdit, setSpEdit] = useState<typeof EMPTY_SP | null>(null);
+  async function saveSponsor() {
+    if (!spEdit) return;
+    const { ok, j } = await postCue({ action: 'sponsor_save', sponsor: { ...spEdit, id: spEdit.id || undefined } });
+    if (!ok) { say(j.error || 'Δεν αποθηκεύτηκε', true); return; }
+    setSpEdit(null); say('💾 Ο χορηγός αποθηκεύτηκε'); loadCues();
+  }
+  async function deleteSponsor(sp: SponsorRow) {
+    if (!confirm(`Σβήνω τον χορηγό «${sp.name}»; Οι ώρες του θα μείνουν χωρίς χορηγό.`)) return;
+    await postCue({ action: 'sponsor_delete', id: sp.id }); loadCues();
+  }
+  async function assignSlot(slot: number, sponsorId: string) {
+    const { ok, j } = await postCue({ action: 'slot_assign', slot, sponsor_id: sponsorId ? Number(sponsorId) : null });
+    if (!ok) { say(j.error || 'Δεν έγινε', true); return; }
+    say(sponsorId ? '🤝 Ο χορηγός μπήκε στο παιχνίδι' : 'Το παιχνίδι έμεινε χωρίς χορηγό'); loadCues();
+  }
+  const slots = useMemo(() => {
+    const out: { n: number; at: string; name: string; sponsorId: number | null }[] = [];
+    for (let n = 1; n <= 6; n++) {
+      const inSlot = cues.filter((c: any) => c.slot === n);
+      if (!inSlot.length) continue;
+      const g = inSlot.find((c) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
+      const base = String(g.payload?.text || g.label || '').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+      out.push({ n, at: g.at, name: base, sponsorId: (inSlot.find((c: any) => c.sponsor_id) as any)?.sponsor_id ?? null });
+    }
+    return out;
+  }, [cues]);
+
   // ── Ανακοίνωση μέσα στην εφαρμογή
   const [ann, setAnn] = useState('');
   const [annOn, setAnnOn] = useState(false);
@@ -229,7 +261,9 @@ export default function LefkiPage() {
   const isGame = (c: Cue) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
   const gameName = (c: Cue) => {
     if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
-    return String(c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+    const base = String(c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+    const spn = (c as any).sponsor_name;
+    return spn ? `${base} · από ${spn}` : base;
   };
   const nextGame = cues.find((c) => (c.status === 'pending' || c.status === 'failed') && isGame(c)) || null;
   const nextGameIn = nextGame ? Math.round((new Date(nextGame.at).getTime() - now) / 1000) : null;
@@ -507,6 +541,64 @@ export default function LefkiPage() {
               </div>
               <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>{annOn ? '● Φαίνεται τώρα στην εφαρμογή' : 'Κρυμμένη'}</div>
             </div>
+
+            {/* Χορηγοί βραδιάς: μόνο owner/admin */}
+            {editor && (
+              <div style={card}>
+                <h2 style={h2}>🤝 Χορηγοί βραδιάς</h2>
+                <div style={{ color: C.dim, fontSize: 13, marginBottom: 10 }}>
+                  Βάλε χορηγό σε κάθε παιχνίδι: το όνομά του μπαίνει μόνο του στο push, στα λόγια του παρουσιαστή, στο κουμπί μέσα στο παιχνίδι και στο chat.
+                </div>
+                <div style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
+                  {slots.map((sl) => (
+                    <div key={sl.n} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${sl.n < 6 && !sl.sponsorId ? C.amber : C.line}` }}>
+                      <div style={{ fontWeight: 900, width: 54 }}>{hhmm(sl.at)}</div>
+                      <div style={{ flex: 1, minWidth: 160, fontWeight: 700 }}>{sl.name}</div>
+                      {sl.n === 6 ? (
+                        <div style={{ color: C.dim, fontWeight: 700 }}>Όλοι οι χορηγοί μαζί</div>
+                      ) : (
+                        <select value={sl.sponsorId ?? ''} onChange={(e) => assignSlot(sl.n, e.target.value)} style={{ ...input, width: 'auto', minWidth: 200, padding: '8px 10px' }}>
+                          <option value="">⚠️ Χωρίς χορηγό</option>
+                          {sponsors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        </select>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, marginBottom: 6 }}>ΛΙΣΤΑ ΧΟΡΗΓΩΝ</div>
+                {sponsors.length === 0 && <div style={{ color: C.dim, marginBottom: 8 }}>Δεν έχεις βάλει ακόμα χορηγούς.</div>}
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {sponsors.map((x) => (
+                    <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.line}` }}>
+                      <div style={{ flex: 1, minWidth: 160 }}>
+                        <div style={{ fontWeight: 800 }}>{x.name}</div>
+                        <div style={{ color: C.dim, fontSize: 12 }}>{[x.prize ? `🎁 ${x.prize}` : null, x.link_url ? '🔗 έχει σύνδεσμο' : '⚠️ χωρίς σύνδεσμο'].filter(Boolean).join(' · ')}</div>
+                      </div>
+                      <a href={`/lefki/report/${x.id}`} style={{ ...btn('#1f2a44', { padding: '6px 10px', fontSize: 13 }), textDecoration: 'none' }}>📄 Αναφορά</a>
+                      <button onClick={() => setSpEdit({ ...EMPTY_SP, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v ?? ''])) } as any)} style={btn('#1f2a44', { padding: '6px 10px' })}>✏️</button>
+                      <button onClick={() => deleteSponsor(x)} style={btn('#1f2a44', { padding: '6px 10px' })}>🗑</button>
+                    </div>
+                  ))}
+                </div>
+                {!spEdit ? (
+                  <button onClick={() => setSpEdit({ ...EMPTY_SP })} style={btn(C.blue, { marginTop: 10 })}>➕ Νέος χορηγός</button>
+                ) : (
+                  <div style={{ marginTop: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.line}`, display: 'grid', gap: 8 }}>
+                    <div style={{ fontWeight: 800 }}>{spEdit.id ? '✏️ Αλλαγή χορηγού' : '➕ Νέος χορηγός'}</div>
+                    <input style={input} placeholder="Όνομα όπως θα ακούγεται (π.χ. Κάβα Αιγαίον)" value={spEdit.name} onChange={(e) => setSpEdit({ ...spEdit, name: e.target.value })} />
+                    <input style={input} placeholder="Δώρο (π.χ. 10 κουπόνια καφέ)" value={spEdit.prize} onChange={(e) => setSpEdit({ ...spEdit, prize: e.target.value })} />
+                    <input style={input} placeholder="Σύνδεσμος μαγαζιού: Instagram ή χάρτης (https://…)" value={spEdit.link_url} onChange={(e) => setSpEdit({ ...spEdit, link_url: e.target.value })} />
+                    <input style={input} placeholder="Λογότυπο: σύνδεσμος εικόνας (https://…) (προαιρ.)" value={spEdit.logo_url} onChange={(e) => setSpEdit({ ...spEdit, logo_url: e.target.value })} />
+                    <input style={input} placeholder="Μήνυμα στο chat (προαιρ.) π.χ. 🎁 Το παιχνίδι είναι προσφορά της Κάβας Αιγαίον!" value={spEdit.chat_text} onChange={(e) => setSpEdit({ ...spEdit, chat_text: e.target.value })} />
+                    <textarea style={{ ...input, minHeight: 60 }} placeholder="Φράση για τον παρουσιαστή (προαιρ.)" value={spEdit.air_line} onChange={(e) => setSpEdit({ ...spEdit, air_line: e.target.value })} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={saveSponsor} style={btn(C.blue, { flex: 1 })}>💾 Αποθήκευση</button>
+                      <button onClick={() => setSpEdit(null)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Πρόγραμμα βραδιάς: μόνο owner/admin */}
             {editor && <Rundown now={now} polls={polls} fx={[]} say={say} cues={cues} auto={auto} owner={owner} reload={loadCues} />}

@@ -1,19 +1,41 @@
 // 📜 Λευκή Νύχτα — εκτέλεση μιας γραμμής του προγράμματος (server only).
-// Το χρησιμοποιούν: /api/lefki/run (κουμπί χειριστή) και /api/lefki/tick (αυτόματο, κάθε 30″).
+// Το χρησιμοποιούν: /api/lefki/cues (κουμπί) και /api/lefki/tick (αυτόματο, κάθε 30″).
 import { getSupabaseAdmin } from './supabaseAdmin';
 
 export type Cue = {
   id: number;
   at: string;
-  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note';
+  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off';
   label: string | null;
   payload: any;
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+  slot?: number | null;
+  sponsor_id?: number | null;
+  metric?: any;
 };
 
+export type Sponsor = { id: number; name: string; link_url: string | null; logo_url: string | null; prize: string | null; air_line: string | null; chat_text: string | null };
+
 // Κείμενα με [κενό] (π.χ. «[χορηγός]») δεν φεύγουν ποτέ: προστασία από πρόχειρο κείμενο στον αέρα
-function placeholder(...texts: (string | undefined | null)[]): boolean {
+export function hasBlank(...texts: (string | undefined | null)[]): boolean {
   return texts.some((t) => typeof t === 'string' && /\[[^\]]+\]/.test(t));
+}
+
+/** Βάζει το όνομα/δώρο του χορηγού στη θέση των [χορηγός], [δώρο], [χορηγοί]. */
+export function fillText(text: string, sponsor: Sponsor | null, all: Sponsor[]): string {
+  let t = String(text || '');
+  if (sponsor) {
+    t = t.replace(/\[χορηγός\]/gi, sponsor.name);
+    if (sponsor.prize) t = t.replace(/\[δώρο\]/gi, sponsor.prize);
+  }
+  if (all.length) t = t.replace(/\[χορηγοί\]/gi, all.map((s) => s.name).join(', '));
+  return t;
+}
+
+/** Ο σύνδεσμος που μετράει τα κλικ και μετά πάει στο μαγαζί. */
+export function goLink(origin: string, sponsor: Sponsor | null): string | null {
+  if (!sponsor?.link_url) return null;
+  return new URL(`/go/${sponsor.id}`, origin).toString();
 }
 
 async function sendPushToAll(origin: string, title: string, body: string) {
@@ -27,23 +49,34 @@ async function sendPushToAll(origin: string, title: string, body: string) {
   return j;
 }
 
-/** Τρέχει τη γραμμή. Επιστρέφει σύντομο κείμενο αποτελέσματος (ή πετάει σφάλμα). */
-export async function executeCue(cue: Cue, origin: string): Promise<string> {
+async function listenersNow(): Promise<number | null> {
+  try {
+    const { count } = await getSupabaseAdmin().from('active_listeners').select('id', { count: 'exact', head: true });
+    return typeof count === 'number' ? count : null;
+  } catch { return null; }
+}
+
+/** Τρέχει τη γραμμή. Επιστρέφει κείμενο αποτελέσματος + νούμερα για την αναφορά χορηγού. */
+export async function executeCue(cue: Cue, origin: string): Promise<{ result: string; metric: any }> {
   const db = getSupabaseAdmin();
   const p = cue.payload || {};
+  const { data: allSp } = await db.from('lefki_sponsors').select('*').order('id');
+  const all = (allSp || []) as Sponsor[];
+  const sponsor = cue.sponsor_id ? all.find((s) => s.id === cue.sponsor_id) || null : null;
+  const metric: any = { listeners: await listenersNow(), sponsor_id: sponsor?.id ?? null };
 
   switch (cue.kind) {
     case 'note':
-      return 'Υπενθύμιση';
+      return { result: 'Υπενθύμιση', metric: { ...metric, mention: !!sponsor && /\[χορηγός\]/i.test(String(p.text || '')) } };
 
     case 'push': {
-      const title = String(p.title || '').trim();
-      const body = String(p.body || '').trim();
+      const title = fillText(p.title, sponsor, all).trim();
+      const body = fillText(p.body, sponsor, all).trim();
       if (!title || !body) throw new Error('Λείπει τίτλος ή μήνυμα');
-      if (placeholder(title, body)) throw new Error('Έχει ακόμα [κενό] στο κείμενο. Συμπλήρωσέ το.');
+      if (hasBlank(title, body)) throw new Error('Έχει ακόμα [κενό] στο κείμενο (λείπει χορηγός;). Συμπλήρωσέ το.');
       const j = await sendPushToAll(origin, title, body);
       await db.from('app_notifications').insert({ title, body, type: 'general' });
-      return `Στάλθηκε σε ${j?.sent ?? '?'} κινητά (${Math.round((j?.elapsedMs || 0) / 1000)}″)`;
+      return { result: `Στάλθηκε σε ${j?.sent ?? '?'} κινητά (${Math.round((j?.elapsedMs || 0) / 1000)}″)`, metric: { ...metric, sent: j?.sent ?? 0, title, body } };
     }
 
     case 'poll_start': {
@@ -54,15 +87,46 @@ export async function executeCue(cue: Cue, origin: string): Promise<string> {
       await db.from('polls').update({ is_active: false, countdown_end: null }).neq('id', pollId);
       const minutes = Number(p.minutes) || 0;
       const countdown_end = minutes > 0 ? new Date(Date.now() + minutes * 60000).toISOString() : null;
-      const { error } = await db.from('polls').update({ is_active: true, countdown_end, show_results: true }).eq('id', pollId);
+      const update: any = { is_active: true, countdown_end, show_results: true };
+      if (sponsor) {
+        const link = goLink(origin, sponsor);
+        update.sponsor_name = sponsor.name;
+        update.sponsor_url = link;
+        update.sponsor_url_active = !!link;
+      }
+      const { error } = await db.from('polls').update(update).eq('id', pollId);
       if (error) throw new Error(error.message);
-      return `Ξεκίνησε «${poll.question}»${minutes ? ` για ${minutes}′` : ''}`;
+      return { result: `Ξεκίνησε «${poll.question}»${minutes ? ` για ${minutes}′` : ''}`, metric: { ...metric, poll_id: pollId } };
     }
 
     case 'poll_stop': {
       const { error } = await db.from('polls').update({ is_active: false, countdown_end: null }).eq('is_active', true);
       if (error) throw new Error(error.message);
-      return 'Σταμάτησαν τα παιχνίδια';
+      return { result: 'Σταμάτησαν τα παιχνίδια', metric };
+    }
+
+    case 'chat_sponsor_on': {
+      if (!sponsor) throw new Error('Δεν έχει μπει χορηγός σε αυτό το παιχνίδι');
+      // Κρύβω προσωρινά τα μηνύματα χορηγών του σταθμού και τα ξαναβάζω στο «τέλος χορηγού»
+      const { data: prev } = await db.from('chat_sponsored_messages').select('id').eq('is_active', true);
+      const prevIds = (prev || []).map((r: any) => r.id);
+      if (prevIds.length) await db.from('chat_sponsored_messages').update({ is_active: false }).in('id', prevIds);
+      const link = goLink(origin, sponsor);
+      const message = (sponsor.chat_text || '').trim() || `🎁 Το παιχνίδι είναι προσφορά του ${sponsor.name}!`;
+      const { data: ins, error } = await db.from('chat_sponsored_messages')
+        .insert({ message, sponsor_name: sponsor.name, sponsor_url: link, sponsor_url_active: !!link, is_active: true })
+        .select('id').single();
+      if (error) throw new Error(error.message);
+      return { result: `Στο chat: ${sponsor.name}`, metric: { ...metric, inserted: ins?.id, restore: prevIds } };
+    }
+
+    case 'chat_sponsor_off': {
+      // Βρίσκω το «χορηγός στο chat» της ίδιας ώρας για να σβήσω το δικό μας και να επαναφέρω τα παλιά
+      const { data: on } = await db.from('lefki_cues').select('metric').eq('kind', 'chat_sponsor_on').eq('slot', cue.slot ?? -1).eq('status', 'done').order('done_at', { ascending: false }).limit(1).maybeSingle();
+      const m = (on as any)?.metric || {};
+      if (m.inserted) await db.from('chat_sponsored_messages').update({ is_active: false }).eq('id', m.inserted);
+      if (Array.isArray(m.restore) && m.restore.length) await db.from('chat_sponsored_messages').update({ is_active: true }).in('id', m.restore);
+      return { result: m.inserted ? 'Έφυγε ο χορηγός από το chat' : 'Δεν υπήρχε χορηγός στο chat', metric };
     }
 
     case 'fx_on': {
@@ -72,7 +136,7 @@ export async function executeCue(cue: Cue, origin: string): Promise<string> {
       const settings = { ...(a.settings || {}), started_at: new Date().toISOString() };
       const { error } = await db.from('app_animations').update({ is_active: true, settings }).eq('id', a.id);
       if (error) throw new Error(error.message);
-      return `Άναψε: ${a.name}`;
+      return { result: `Άναψε: ${a.name}`, metric };
     }
 
     case 'fx_off': {
@@ -80,22 +144,22 @@ export async function executeCue(cue: Cue, origin: string): Promise<string> {
       if (p.anim_id) q = q.eq('id', p.anim_id);
       const { error } = await q;
       if (error) throw new Error(error.message);
-      return p.anim_id ? 'Έσβησε το εφέ' : 'Έσβησαν όλα τα εφέ';
+      return { result: p.anim_id ? 'Έσβησε το εφέ' : 'Έσβησαν όλα τα εφέ', metric };
     }
 
     case 'announce_on': {
-      const text = String(p.text || '').trim();
+      const text = fillText(p.text, sponsor, all).trim();
       if (!text) throw new Error('Λείπει το κείμενο');
-      if (placeholder(text)) throw new Error('Έχει ακόμα [κενό] στο κείμενο. Συμπλήρωσέ το.');
+      if (hasBlank(text)) throw new Error('Έχει ακόμα [κενό] στο κείμενο. Συμπλήρωσέ το.');
       const { error } = await db.from('settings').update({ announcement: text, announcement_active: true }).eq('id', 1);
       if (error) throw new Error(error.message);
-      return 'Η ανακοίνωση φαίνεται';
+      return { result: 'Η ανακοίνωση φαίνεται', metric };
     }
 
     case 'announce_off': {
       const { error } = await db.from('settings').update({ announcement_active: false }).eq('id', 1);
       if (error) throw new Error(error.message);
-      return 'Η ανακοίνωση κρύφτηκε';
+      return { result: 'Η ανακοίνωση κρύφτηκε', metric };
     }
   }
   throw new Error('Άγνωστη ενέργεια');
@@ -110,12 +174,12 @@ export async function claimAndRun(id: number, origin: string, by: string, allowA
     .update({ status: 'running', run_by: by })
     .eq('id', id)
     .in('status', from)
-    .select('id, at, kind, label, payload, status')
+    .select('id, at, kind, label, payload, status, slot, sponsor_id')
     .maybeSingle();
   if (!claimed) return { ok: false, result: 'Τρέχει ήδη ή έχει γίνει' };
   try {
-    const result = await executeCue(claimed as Cue, origin);
-    await db.from('lefki_cues').update({ status: 'done', done_at: new Date().toISOString(), result }).eq('id', id);
+    const { result, metric } = await executeCue(claimed as Cue, origin);
+    await db.from('lefki_cues').update({ status: 'done', done_at: new Date().toISOString(), result, metric }).eq('id', id);
     return { ok: true, result };
   } catch (e: any) {
     const result = e?.message || 'Σφάλμα';

@@ -21,6 +21,8 @@ export const KIND: Record<string, { icon: string; name: string }> = {
   announce_on: { icon: '📢', name: 'Δείξε ανακοίνωση' },
   announce_off: { icon: '🙈', name: 'Κρύψε ανακοίνωση' },
   note: { icon: '📝', name: 'Υπενθύμιση (δεν κάνει τίποτα)' },
+  chat_sponsor_on: { icon: '💬', name: 'Χορηγός στο chat' },
+  chat_sponsor_off: { icon: '💬', name: 'Τέλος χορηγού στο chat' },
 };
 
 const C = { card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0', red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
@@ -100,7 +102,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
 
   function openEdit(c?: Cue) {
     if (!c) { setEdit({ ...EMPTY }); return; }
-    const p = c.payload || {};
+    const p = (c as any).raw_payload || c.payload || {};
     setEdit({ id: c.id, at: toLocalInput(c.at), kind: c.kind, label: c.label || '', title: p.title || '', body: p.body || '', text: p.text || '', poll_id: p.poll_id ? String(p.poll_id) : '', minutes: String(p.minutes ?? 5), anim_id: p.anim_id || '' });
   }
 
@@ -134,7 +136,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
               <div style={{ fontSize: 18 }}>{KIND[c.kind]?.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {c.label || KIND[c.kind]?.name} {needsFix(c) && st === 'pending' && <span style={{ color: C.amber }}>⚠️</span>}
+                  {c.label || KIND[c.kind]?.name}{(c as any).sponsor_name ? ` · ${(c as any).sponsor_name}` : ''} {needsFix(c) && st === 'pending' && <span style={{ color: C.amber }}>⚠️</span>}
                 </div>
                 <div style={{ color: C.dim, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {st === 'pending' ? describe(c, polls, fx) : `${st === 'done' ? '✅' : st === 'failed' ? '❌' : st === 'skipped' ? '⏭' : '⏳'} ${c.result || ''}${c.done_at ? ` · ${hhmm(c.done_at)}` : ''}${c.run_by ? ` · ${c.run_by}` : ''}`}
