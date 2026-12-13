@@ -31,6 +31,12 @@ const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 16, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
 const hasBlank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
+// «Απόψε» αν είναι σήμερα, αλλιώς η μέρα (π.χ. «Παρ 18/12»)
+const dayLabelShort = (iso: string, now: number) => {
+  const d = new Date(iso), n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return 'Απόψε';
+  return d.toLocaleDateString('el-GR', { weekday: 'long', day: 'numeric', month: 'numeric' });
+};
 
 function optionsOf(p: Poll) {
   return [p.option_1, p.option_2, p.option_3, p.option_4].map((t, i) => ({ i: i + 1, t: (t || '').trim() })).filter((o) => o.t);
@@ -219,6 +225,14 @@ export default function LefkiPage() {
   // ── «Μετά» από το πρόγραμμα
   const next = cues.find((c) => c.status === 'pending' || c.status === 'failed') || null;
   const nextIn = next ? Math.round((new Date(next.at).getTime() - now) / 1000) : null;
+  // Επόμενο παιχνίδι: γραμμή «ΞΕΚΙΝΑ» ή έναρξη ψηφοφορίας που δεν έχει γίνει
+  const isGame = (c: Cue) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
+  const gameName = (c: Cue) => {
+    if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
+    return String(c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+  };
+  const nextGame = cues.find((c) => (c.status === 'pending' || c.status === 'failed') && isGame(c)) || null;
+  const nextGameIn = nextGame ? Math.round((new Date(nextGame.at).getTime() - now) / 1000) : null;
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {
     if (!next) return;
@@ -298,6 +312,30 @@ export default function LefkiPage() {
                 })}
               </div>
             </>
+          )}
+        </div>
+
+        {/* 2β. Επόμενο παιχνίδι */}
+        <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderColor: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.line }}>
+          <div style={{ fontSize: 30 }}>🎮</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>ΕΠΟΜΕΝΟ ΠΑΙΧΝΙΔΙ</div>
+            {nextGame ? (
+              <>
+                <div style={{ fontSize: 19, fontWeight: 800 }}>{gameName(nextGame)}</div>
+                <div style={{ color: C.dim }}>{dayLabelShort(nextGame.at, now)}</div>
+              </>
+            ) : (
+              <div style={{ fontSize: 17, fontWeight: 700, color: C.dim }}>Δεν έχει άλλο παιχνίδι απόψε</div>
+            )}
+          </div>
+          {nextGame && (
+            <div style={{ textAlign: 'center', minWidth: 110 }}>
+              <div style={{ fontSize: 30, fontWeight: 900 }}>{hhmm(nextGame.at)}</div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.dim }}>
+                {nextGameIn !== null && nextGameIn > 0 ? `σε ${fmtIn(nextGameIn)}` : 'ΤΩΡΑ'}
+              </div>
+            </div>
           )}
         </div>
 
