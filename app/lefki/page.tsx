@@ -302,7 +302,7 @@ export default function LefkiPage() {
   // Επόμενο παιχνίδι: γραμμή «ΞΕΚΙΝΑ» ή έναρξη ψηφοφορίας που δεν έχει γίνει
   const isGame = (c: Cue) => c.kind === 'poll_start' || c.kind === 'moment_start' || c.kind === 'form_open' || /ΞΕΚΙΝΑ/i.test(c.label || '');
   const gameName = (c: Cue) => {
-    if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
+    if (c.kind === 'poll_start' && !c.payload?.game) { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
     const base = String(c.payload?.game || c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
     const spn = (c as any).sponsor_name;
     return spn ? `${base} · από ${spn}` : base;
@@ -496,7 +496,7 @@ export default function LefkiPage() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                 {planned.map((p) => (
                   <span key={p.id} style={{ display: 'inline-flex', gap: 2 }}>
-                    <button onClick={() => usePreset(p)} style={btn('#1f2a44', { fontSize: 13, padding: '8px 12px' })}>{p.label}{hasBlank(p.title + p.body) ? ' ⚠️' : ''}</button>
+                    <button onClick={() => usePreset(p)} style={btn('#1f2a44', { fontSize: 13, padding: '8px 12px' })}>{p.label}{hasBlank(fillSp(p.title + ' ' + p.body, currentSponsor(), sponsors)) ? ' ⚠️' : ''}</button>
                     {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#1f2a44', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
                   </span>
                 ))}
