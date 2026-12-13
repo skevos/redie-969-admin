@@ -20,11 +20,33 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
   // Πού είναι η απάντηση: «Η μυστική λέξη» ή «Η απάντησή σου»
   const ansRe = g.mode === 'quiz' ? /απάντ/i : /λέξη/i;
 
+  // Όλες οι συμμετοχές, σε σελίδες των 1.000 (ο server δίνει μέχρι 1.000 τη φορά): χωράνε άνετα 3.000+ (έως 20.000)
   const load = useCallback(async () => {
-    const { data } = await adminDb.from('song_requests').select('id, created_at, device_id, answers').eq('form_id', g.formId).gte('created_at', g.openedAt).order('created_at', { ascending: true }).limit(1000);
-    setEntries((data as Entry[]) || []);
+    const all: Entry[] = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const { data, error } = await adminDb.from('song_requests').select('id, created_at, device_id, answers').eq('form_id', g.formId).gte('created_at', g.openedAt).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+      if (error || !data) break;
+      all.push(...(data as Entry[]));
+      if (data.length < 1000) break;
+    }
+    setEntries(all);
   }, [g.formId, g.openedAt]);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
+
+  // 📥 Όλη η λίστα σε αρχείο (ανοίγει στο Excel): ώρα, όνομα, τηλέφωνο, απάντηση, σωστή ή όχι
+  function downloadCsv() {
+    const t = norm(target);
+    const rows = [['Ώρα', 'Όνομα', 'Τηλέφωνο', 'Απάντηση', 'Σωστή']];
+    for (const e of uniq) {
+      const ans = pick(e, g.mode === 'number' ? /αριθμ/i : ansRe);
+      rows.push([new Date(e.created_at).toLocaleTimeString('el-GR', { hour12: false }), pick(e, /όνομα/i), pick(e, /τηλ/i), ans, t && (g.mode === 'word' || g.mode === 'quiz') ? (norm(ans) === t ? 'ΝΑΙ' : 'όχι') : '']);
+    }
+    const csv = '\ufeff' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `klirosi-${g.game.replace(/\s+/g, '-')}.csv`;
+    a.click();
+  }
 
   // Μία συμμετοχή ανά κινητό
   const uniq = useMemo(() => {
@@ -84,6 +106,7 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
       {(g.mode === 'word' || g.mode === 'number') && (
         <input style={{ ...input, marginBottom: 10 }} placeholder={g.mode === 'word' ? 'Η σωστή λέξη' : 'Ο σωστός αριθμός'} inputMode={g.mode === 'number' ? 'decimal' : 'text'} value={target} onChange={(e) => { setTarget(e.target.value); setWinner(null); }} />
       )}
+      <button onClick={downloadCsv} style={btn('#1f2a44', { width: '100%', fontSize: 14, marginBottom: 8 })}>📥 Κατέβασε τη λίστα (Excel)</button>
       <button onClick={draw} style={btn(C.green, { width: '100%', fontSize: 19, padding: '16px' })}>{winner ? '🎲 Ξανά κλήρωση' : g.mode === 'number' ? '🏆 Βρες τον πιο κοντινό' : '🎲 Τράβα νικητή'}</button>
       {winner && (
         <div style={{ marginTop: 12, padding: 16, borderRadius: 14, background: '#0f2a1a', border: `2px solid ${C.green}`, textAlign: 'center' }}>
