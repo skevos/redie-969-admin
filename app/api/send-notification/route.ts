@@ -128,8 +128,10 @@ export async function POST(request: NextRequest) {
     if (invalidTokens.length > 0) {
       try {
         const admin = getSupabaseAdmin();
-        for (let i = 0; i < invalidTokens.length; i += 200) {
-          const chunk = invalidTokens.slice(i, i + 200);
+        // 40 ανά φορά: τα tokens είναι μεγάλα και με 200 το URL ξεπερνούσε το όριο (η διαγραφή αποτύγχανε σιωπηλά)
+        const uniq = Array.from(new Set(invalidTokens));
+        for (let i = 0; i < uniq.length; i += 40) {
+          const chunk = uniq.slice(i, i + 40);
           // 📉 keep a trace (no token) so the dashboard can estimate uninstalls; table may not exist yet
           try {
             const { data: gone } = await admin.from('fcm_tokens').select('platform, country, city, created_at').in('token', chunk);
@@ -137,7 +139,8 @@ export async function POST(request: NextRequest) {
               await admin.from('push_uninstalls').insert(gone.map((g: any) => ({ platform: g.platform, country: g.country, city: g.city, installed_at: g.created_at })));
             }
           } catch {}
-          await admin.from('fcm_tokens').delete().in('token', chunk);
+          const { error: delErr } = await admin.from('fcm_tokens').delete().in('token', chunk);
+          if (delErr) console.error('Dead token delete error:', delErr.message);
         }
       } catch (e) {
         console.error('Dead token cleanup error:', e);
