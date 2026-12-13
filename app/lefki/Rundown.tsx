@@ -58,8 +58,8 @@ export function needsFix(c: Cue) {
 
 const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '', raw: {} as any };
 
-export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload }: {
-  now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void;
+export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, reload }: {
+  now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean>;
   cues: Cue[]; auto: boolean; owner: boolean; reload: () => void;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
@@ -82,7 +82,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
   }
 
   async function toggleAuto() {
-    if (!auto && !confirm('Ανοίγω το ΑΥΤΟΜΑΤΟ: ο server θα τρέχει κάθε γραμμή μόνος του στην ώρα της. Σίγουρα;')) return;
+    if (!auto && !(await ask('Ανοίγω το ΑΥΤΟΜΑΤΟ: ο server θα τρέχει κάθε γραμμή μόνος του στην ώρα της. Σίγουρα;'))) return;
     const { ok, j } = await post({ action: 'auto', on: !auto });
     if (!ok) { say(j.error || 'Δεν έγινε', true); return; }
     say(j.auto ? '🤖 Αυτόματο ON' : '✋ Αυτόματο OFF (μόνο με κουμπί)'); load();
@@ -143,10 +143,10 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
                 </div>
               </div>
               <div style={{ fontSize: 11, color: C.dim }}>{dayLabel(c.at)}</div>
-              {st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={() => (c.kind === 'push' ? (confirm(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`) && run(c)) : run(c))} style={btn('#1f2a44', { padding: '6px 10px' })}>▶</button>}
+              {st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={async () => { if (c.kind !== 'push' || (await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`))) run(c); }} style={btn('#1f2a44', { padding: '6px 10px' })}>▶</button>}
               {editor && <button title="Αλλαγή" onClick={() => openEdit(c)} style={btn('#1f2a44', { padding: '6px 10px' })}>✏️</button>}
               {editor && st !== 'pending' && <button title="Ξανά σε αναμονή" onClick={async () => { await post({ action: 'reset', id: c.id }); load(); }} style={btn('#1f2a44', { padding: '6px 10px' })}>↺</button>}
-              {editor && <button title="Σβήσιμο" onClick={async () => { if (confirm('Σβήνω αυτή τη γραμμή;')) { await post({ action: 'delete', id: c.id }); load(); } }} style={btn('#1f2a44', { padding: '6px 10px' })}>🗑</button>}
+              {editor && <button title="Σβήσιμο" onClick={async () => { if (await ask('Σβήνω αυτή τη γραμμή;')) { await post({ action: 'delete', id: c.id }); load(); } }} style={btn('#1f2a44', { padding: '6px 10px' })}>🗑</button>}
             </div>
           );
         })}

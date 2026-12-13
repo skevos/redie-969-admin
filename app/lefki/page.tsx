@@ -56,6 +56,10 @@ export default function LefkiPage() {
   const [listeners, setListeners] = useState<number | null>(null);
   const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(null);
   const say = (msg: string, bad = false) => { setToast({ msg, bad }); setTimeout(() => setToast(null), 4500); };
+  // «Σίγουρα;» μέσα στη σελίδα (το confirm() του browser δεν εμφανίζεται σε κάποια παράθυρα, π.χ. μέσα στο Claude)
+  const [dlg, setDlg] = useState<{ msg: string; resolve: (v: boolean) => void } | null>(null);
+  const ask = (msg: string) => new Promise<boolean>((resolve) => setDlg({ msg, resolve }));
+  const answer = (v: boolean) => { dlg?.resolve(v); setDlg(null); };
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
@@ -139,7 +143,7 @@ export default function LefkiPage() {
   }
 
   async function startPoll(p: Poll) {
-    if (active && active.id !== p.id && !confirm(`Τρέχει ήδη το «${active.question}». Να σταματήσει και να ξεκινήσει το νέο;`)) return;
+    if (active && active.id !== p.id && !(await ask(`Τρέχει ήδη το «${active.question}». Να σταματήσει και να ξεκινήσει το νέο;`))) return;
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).neq('id', p.id);
     const countdown_end = minutes > 0 ? new Date(Date.now() + minutes * 60000).toISOString() : null;
     const { error } = await adminDb.from('polls').update({ is_active: true, countdown_end, show_results: true }).eq('id', p.id);
@@ -211,7 +215,7 @@ export default function LefkiPage() {
     setNewPreset(null); say('💾 Η ειδοποίηση μπήκε στις έτοιμες'); loadCues();
   }
   async function deletePreset(p: Preset) {
-    if (!confirm(`Σβήνω την έτοιμη ειδοποίηση «${p.label}»;`)) return;
+    if (!(await ask(`Σβήνω την έτοιμη ειδοποίηση «${p.label}»;`))) return;
     await postCue({ action: 'preset_delete', id: p.id }); loadCues();
   }
 
@@ -225,7 +229,7 @@ export default function LefkiPage() {
     setSpEdit(null); say('💾 Ο χορηγός αποθηκεύτηκε'); loadCues();
   }
   async function deleteSponsor(sp: SponsorRow) {
-    if (!confirm(`Σβήνω τον χορηγό «${sp.name}»; Οι ώρες του θα μείνουν χωρίς χορηγό.`)) return;
+    if (!(await ask(`Σβήνω τον χορηγό «${sp.name}»; Οι ώρες του θα μείνουν χωρίς χορηγό.`))) return;
     await postCue({ action: 'sponsor_delete', id: sp.id }); loadCues();
   }
   async function assignSlot(slot: number, sponsorId: string) {
@@ -263,7 +267,7 @@ export default function LefkiPage() {
 
   // ── Το κόκκινο κουμπί
   async function stopEverything() {
-    if (!confirm('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;')) return;
+    if (!(await ask('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;'))) return;
     await postCue({ action: 'pause' });
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).eq('is_active', true);
     await adminDb.from('app_animations').update({ is_active: false }).eq('is_active', true).neq('type', 'dedication');
@@ -289,7 +293,7 @@ export default function LefkiPage() {
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {
     if (!next) return;
-    if (next.kind === 'push' && !confirm(`Στέλνω σε ΟΛΑ τα κινητά:\n\n${next.payload?.title}\n${next.payload?.body}`)) return;
+    if (next.kind === 'push' && !(await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n\n${next.payload?.title}\n${next.payload?.body}`))) return;
     setNextBusy(true);
     const { ok, j } = await postCue({ action: 'run', id: next.id });
     say(ok ? `✅ ${j.result}` : `❌ ${j.result || j.error || 'Δεν έγινε'}`, !ok);
@@ -620,11 +624,22 @@ export default function LefkiPage() {
             )}
 
             {/* Πρόγραμμα βραδιάς: μόνο owner/admin */}
-            {editor && <Rundown now={now} polls={polls} fx={[]} say={say} cues={cues} auto={auto} owner={owner} reload={loadCues} />}
+            {editor && <Rundown now={now} polls={polls} fx={[]} say={say} ask={ask} cues={cues} auto={auto} owner={owner} reload={loadCues} />}
           </>
         )}
       </div>
 
+      {dlg && (
+        <div onClick={() => answer(false)} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, border: `2px solid ${C.red}`, borderRadius: 18, padding: 22, width: 'min(480px, 100%)' }}>
+            <div style={{ whiteSpace: 'pre-line', fontSize: 18, fontWeight: 800, marginBottom: 18 }}>{dlg.msg}</div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button onClick={() => answer(true)} style={btn(C.red, { flex: 1, fontSize: 18, padding: '16px' })}>✅ ΝΑΙ</button>
+              <button onClick={() => answer(false)} style={btn('#33405e', { flex: 1, fontSize: 18, padding: '16px' })}>Όχι</button>
+            </div>
+          </div>
+        </div>
+      )}
       {toast && (
         <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: toast.bad ? '#7f1d1d' : '#14532d', color: 'white', padding: '12px 18px', borderRadius: 12, fontWeight: 800, zIndex: 50, boxShadow: '0 8px 30px #0008', maxWidth: '90vw' }}>
           {toast.msg}
