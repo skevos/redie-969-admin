@@ -96,6 +96,7 @@ export default function FormsPage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
   const [pending, setPending] = useState<Req[]>([]);
+  const [kindFilter, setKindFilter] = useState<string>("all");
   const [sent, setSent] = useState<Req[]>([]);
   const [cardOn, setCardOn] = useState<{ title: string; until: number } | null>(null);
   const [sendCard, setSendCard] = useState<{ req: Req; c: Card } | null>(null);
@@ -211,12 +212,29 @@ export default function FormsPage() {
 
   const time = (iso: string) => new Date(iso).toLocaleTimeString("el-GR", { hour: "2-digit", minute: "2-digit" });
 
+  // 🏷 Τι είναι κάθε απάντηση: αίτημα τραγουδιού, παιχνίδι (Λευκή Νύχτα) ή άλλη φόρμα
+  const kindOf = (r: Req) => {
+    const f = forms.find(x => x.id === r.form_id);
+    if (!r.form_id || !f) return { key: "req", icon: "🎵", label: "ΑΙΤΗΜΑ ΤΡΑΓΟΥΔΙΟΥ", color: "#2563eb", bg: "#eff6ff" };
+    const name = f.title.replace(/\s*·\s*από .*$/, "");
+    if ((f.card as any)?.lefki) return { key: "f" + f.id, icon: "🎮", label: "ΠΑΙΧΝΙΔΙ · " + name, color: "#7c3aed", bg: "#f5f3ff" };
+    return { key: "f" + f.id, icon: "📝", label: "ΦΟΡΜΑ · " + name, color: "#059669", bg: "#ecfdf5" };
+  };
+  const allReqs = [...pending, ...sent];
+  const kinds = Array.from(new Map(allReqs.map(r => { const k = kindOf(r); return [k.key, k] as const; })).values());
+  const countOf = (key: string) => allReqs.filter(r => kindOf(r).key === key).length;
+  const shown = (list: Req[]) => kindFilter === "all" ? list : list.filter(r => kindOf(r).key === kindFilter);
+
   const reqRow = (r: Req, review: boolean) => {
     const f = forms.find(x => x.id === r.form_id);
+    const k = kindOf(r);
     const a = answersOf(r);
     return (
-      <div key={r.id} style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 12, marginBottom: 10, background: review ? "#fffbeb" : "white" }}>
-        <div style={{ fontSize: 11, color: "#6b7280", marginBottom: 4 }}>{f ? `${f.emoji} ${f.title}` : "🎵 Αίτημα"} · {time(r.created_at)}</div>
+      <div key={r.id} style={{ border: "1px solid #e5e7eb", borderLeft: `5px solid ${k.color}`, borderRadius: 12, padding: 12, marginBottom: 10, background: review ? "#fffbeb" : "white" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: k.color, background: k.bg, border: `1px solid ${k.color}33`, borderRadius: 999, padding: "3px 9px" }}>{k.icon} {k.label}</span>
+          <span style={{ fontSize: 11, color: "#6b7280" }}>{time(r.created_at)}</span>
+        </div>
         {a.map((x, i) => <div key={i} style={{ fontSize: 13, color: "#111827", wordBreak: "break-word" }}><span style={{ color: "#6b7280" }}>{x.label}:</span> <b>{x.value}</b></div>)}
         <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
           {review && <button disabled={busy === "r" + r.id} onClick={() => act(r, "approve")} style={btn("#7c3aed")} title="Το βλέπουν οι παραγωγοί στο Studio και στο chat παραγωγών">🎙️ Στους παραγωγούς</button>}
@@ -246,17 +264,25 @@ export default function FormsPage() {
           <button onClick={() => setTab("forms")} style={btn(tab === "forms" ? "#dc2626" : "#e5e7eb", tab === "forms" ? "white" : "#374151")}>🧩 Φόρμες & σχέδιο κάρτας</button>
         </div>
 
+        {tab === "inbox" && kinds.length > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+            <button onClick={() => setKindFilter("all")} style={{ ...btn(kindFilter === "all" ? "#111827" : "#f3f4f6", kindFilter === "all" ? "white" : "#374151"), borderRadius: 999 }}>Όλα ({allReqs.length})</button>
+            {kinds.map(k => (
+              <button key={k.key} onClick={() => setKindFilter(k.key)} style={{ ...btn(kindFilter === k.key ? k.color : k.bg, kindFilter === k.key ? "white" : k.color), borderRadius: 999, border: `1px solid ${k.color}55` }}>{k.icon} {k.label} ({countOf(k.key)})</button>
+            ))}
+          </div>
+        )}
         {tab === "inbox" && (
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
             <div style={{ ...card, flex: "1 1 420px" }}>
               <h2 style={{ fontSize: 16, fontWeight: 800, margin: "0 0 4px" }}>⏳ Περιμένουν εσένα</h2>
               <p style={{ fontSize: 12, color: "#6b7280", margin: "0 0 12px" }}>Από φόρμες με «Πρώτα σε μένα». Οι παραγωγοί δεν τα βλέπουν μέχρι να πατήσεις 🎙️.</p>
-              {pending.length === 0 ? <p style={{ fontSize: 13, color: "#9ca3af" }}>Τίποτα καινούριο</p> : pending.map(r => reqRow(r, true))}
+              {shown(pending).length === 0 ? <p style={{ fontSize: 13, color: "#9ca3af" }}>Τίποτα καινούριο</p> : shown(pending).map(r => reqRow(r, true))}
             </div>
             <div style={{ ...card, flex: "1 1 420px" }}>
               <h2 style={{ fontSize: 16, fontWeight: 800, margin: "0 0 4px" }}>🎙️ Στους παραγωγούς (24 ώρες)</h2>
               <p style={{ fontSize: 12, color: "#6b7280", margin: "0 0 12px" }}>Αυτά φαίνονται τώρα στο Studio και στο chat παραγωγών. Μπορείς να τα δείξεις και σαν κάρτα.</p>
-              {sent.length === 0 ? <p style={{ fontSize: 13, color: "#9ca3af" }}>Κανένα</p> : sent.map(r => reqRow(r, false))}
+              {shown(sent).length === 0 ? <p style={{ fontSize: 13, color: "#9ca3af" }}>Κανένα</p> : shown(sent).map(r => reqRow(r, false))}
             </div>
           </div>
         )}
@@ -271,6 +297,8 @@ export default function FormsPage() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 700 }}>{f.emoji} {f.title}</div>
+                      {(f.card as any)?.lefki ? <span style={{ fontSize: 10, fontWeight: 800, color: "#7c3aed", background: "#f5f3ff", borderRadius: 999, padding: "1px 7px" }}>🎮 ΠΑΙΧΝΙΔΙ ΛΕΥΚΗΣ ΝΥΧΤΑΣ</span>
+                        : <span style={{ fontSize: 10, fontWeight: 800, color: "#059669", background: "#ecfdf5", borderRadius: 999, padding: "1px 7px" }}>📝 ΦΟΡΜΑ</span>}
                       <div style={{ fontSize: 11, color: f.is_active ? "#16a34a" : "#9ca3af" }}>{f.is_active ? "● Ενεργή" : "○ Κλειστή"} · {f.route === "review" ? "πρώτα σε μένα" : "στους παραγωγούς"}</div>
                     </div>
                     <button title={f.is_active ? "Κλείσιμο στην εφαρμογή" : "Άνοιγμα στην εφαρμογή"} disabled={busy === "t" + f.id}
