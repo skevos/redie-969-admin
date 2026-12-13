@@ -315,7 +315,7 @@ export default function LefkiPage() {
     if (!f) return null;
     const p = (f as any).payload || {};
     const sp = (f as any).sponsor_id ? sponsors.find((x) => x.id === (f as any).sponsor_id) : null;
-    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null };
+    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null, options: Array.isArray(p.options) ? p.options : [] };
   })();
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {

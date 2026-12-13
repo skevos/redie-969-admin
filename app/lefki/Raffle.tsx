@@ -11,12 +11,14 @@ const input: React.CSSProperties = { width: '100%', padding: '12px 14px', border
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.label || ''))?.value || '';
 
-export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null };
+export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[] };
 
 export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad?: boolean) => void }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [target, setTarget] = useState('');
   const [winner, setWinner] = useState<Entry | null>(null);
+  // Πού είναι η απάντηση: «Η μυστική λέξη» ή «Η απάντησή σου»
+  const ansRe = g.mode === 'quiz' ? /απάντ/i : /λέξη/i;
 
   const load = useCallback(async () => {
     const { data } = await adminDb.from('song_requests').select('id, created_at, device_id, answers').eq('form_id', g.formId).gte('created_at', g.openedAt).order('created_at', { ascending: true }).limit(1000);
@@ -32,7 +34,7 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
   }, [entries]);
 
   const valid = useMemo(() => {
-    if (g.mode === 'word') { const t = norm(target); return t ? uniq.filter((e) => norm(pick(e, /λέξη/i)) === t) : []; }
+    if (g.mode === 'word' || g.mode === 'quiz') { const t = norm(target); return t ? uniq.filter((e) => norm(pick(e, ansRe)) === t) : []; }
     return uniq;
   }, [uniq, target, g.mode]);
 
@@ -45,7 +47,7 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
       if (!best) { say('Δεν βρέθηκε αριθμός στις συμμετοχές', true); return; }
       setWinner(best); return;
     }
-    if (g.mode === 'word' && !norm(target)) { say('Γράψε πρώτα τη σωστή λέξη', true); return; }
+    if ((g.mode === 'word' || g.mode === 'quiz') && !norm(target)) { say(g.mode === 'quiz' ? 'Διάλεξε πρώτα τη σωστή απάντηση' : 'Γράψε πρώτα τη σωστή λέξη', true); return; }
     if (!valid.length) { say('Δεν υπάρχει σωστή συμμετοχή', true); return; }
     const arr = new Uint32Array(1); crypto.getRandomValues(arr);
     setWinner(valid[arr[0] % valid.length]);
@@ -54,8 +56,20 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
   return (
     <div style={{ background: C.card, border: `2px solid ${C.amber}`, borderRadius: 16, padding: 18, minWidth: 0 }}>
       <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>🎟 ΚΛΗΡΩΣΗ · {g.game}{g.sponsor ? ` · από ${g.sponsor}` : ''}</div>
-      <div style={{ fontSize: 26, fontWeight: 900, margin: '4px 0 10px' }}>{uniq.length} συμμετοχές{g.mode === 'word' && norm(target) ? ` · ${valid.length} σωστές` : ''}</div>
-      {g.mode !== 'raffle' && (
+      <div style={{ fontSize: 26, fontWeight: 900, margin: '4px 0 10px' }}>{uniq.length} συμμετοχές{(g.mode === 'word' || g.mode === 'quiz') && norm(target) ? ` · ${valid.length} σωστές` : ''}</div>
+      {g.mode === 'quiz' && (g.options || []).length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ color: C.dim, fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Πάτα τη ΣΩΣΤΗ απάντηση:</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {(g.options || []).map((o) => {
+              const n = uniq.filter((e) => norm(pick(e, ansRe)) === norm(o)).length;
+              const on = norm(target) === norm(o);
+              return <button key={o} onClick={() => { setTarget(o); setWinner(null); }} style={btn(on ? C.green : '#1f2a44', { fontSize: 14, padding: '10px 12px', border: on ? `2px solid ${C.green}` : '2px solid transparent' })}>{on ? '✅ ' : ''}{o} · {n}</button>;
+            })}
+          </div>
+        </div>
+      )}
+      {(g.mode === 'word' || g.mode === 'number') && (
         <input style={{ ...input, marginBottom: 10 }} placeholder={g.mode === 'word' ? 'Η σωστή λέξη' : 'Ο σωστός αριθμός'} inputMode={g.mode === 'number' ? 'decimal' : 'text'} value={target} onChange={(e) => { setTarget(e.target.value); setWinner(null); }} />
       )}
       <button onClick={draw} style={btn(C.green, { width: '100%', fontSize: 19, padding: '16px' })}>{winner ? '🎲 Ξανά κλήρωση' : g.mode === 'number' ? '🏆 Βρες τον πιο κοντινό' : '🎲 Τράβα νικητή'}</button>
@@ -64,7 +78,7 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
           <div style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>🏆 ΝΙΚΗΤΗΣ{g.prize ? ` · ${g.prize}` : ''}</div>
           <div style={{ fontSize: 28, fontWeight: 900 }}>{pick(winner, /όνομα/i) || '—'}</div>
           <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 1 }}>📞 {pick(winner, /τηλ/i) || '—'}</div>
-          {g.mode !== 'raffle' && <div style={{ color: C.dim, marginTop: 4 }}>Απάντηση: {pick(winner, g.mode === 'word' ? /λέξη/i : /αριθμ/i)}</div>}
+          {g.mode !== 'raffle' && <div style={{ color: C.dim, marginTop: 4 }}>Απάντηση: {pick(winner, g.mode === 'number' ? /αριθμ/i : ansRe)}</div>}
           <div style={{ color: C.dim, fontSize: 12, marginTop: 6 }}>Στον αέρα πες μόνο το όνομα. Το τηλέφωνο είναι για να τον πάρουμε.</div>
         </div>
       )}
