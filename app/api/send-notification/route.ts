@@ -225,3 +225,20 @@ async function getAccessToken(jwt: string) {
   const data = await response.json().catch(() => null);
   return data?.access_token as string | undefined;
 }
+
+// GET = ΜΟΝΟ δοκιμή (dry-run) σε όλους: η Google ελέγχει τα tokens, δεν φτάνει τίποτα σε κινητό.
+// Ανοίγει από τον browser: /api/send-notification?dryRun=1 (χρειάζεται admin login).
+export async function GET(request: NextRequest) {
+  if (request.nextUrl.searchParams.get('dryRun') !== '1') {
+    return NextResponse.json({ error: 'Only ?dryRun=1 is allowed with GET' }, { status: 400 });
+  }
+  const fake = new NextRequest(request.url, {
+    method: 'POST',
+    headers: request.headers,
+    body: JSON.stringify({ toAll: true, dryRun: true, title: 'ΔΟΚΙΜΗ', body: 'ΔΟΚΙΜΗ (dry-run)' }),
+  });
+  const res = await POST(fake);
+  const j = await res.json();
+  if (j && Array.isArray(j.results)) j.results = undefined; // μικρότερη απάντηση
+  return NextResponse.json(j, { status: res.status });
+}
