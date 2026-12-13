@@ -9,6 +9,8 @@ function isPublic(pathname: string): boolean {
   if (STATIC_EXT.test(pathname)) return true;
   if (pathname.startsWith('/_next/')) return true;
   if (pathname.startsWith('/api/auth/')) return true;
+  // Αυτόματο πρόγραμμα Λευκής Νύχτας: το route ελέγχει μόνο του το CRON_SECRET
+  if (pathname === '/api/lefki/tick') return true;
   for (const p of ['/login', '/logout', '/app', '/producer-chat', '/site']) {
     if (pathname === p || pathname.startsWith(p + '/')) return true;
   }
@@ -46,7 +48,8 @@ export async function proxy(request: NextRequest) {
       pathname === '/lefki' || pathname.startsWith('/lefki/') ||
       pathname === '/api/admin/db' ||
       pathname === '/api/send-notification' ||
-      pathname === '/api/now-playing';
+      pathname === '/api/now-playing' ||
+      pathname === '/api/lefki/cues';
     if (allowed) return NextResponse.next();
     if (pathname.startsWith('/api/')) return unauthorized();
     const to = request.nextUrl.clone();

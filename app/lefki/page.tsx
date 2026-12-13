@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminDb } from '../lib/adminDb';
 import { supabase } from '../lib/supabase';
+import Rundown from './Rundown';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
@@ -245,6 +246,9 @@ export default function LefkiPage() {
           </div>
           <button onClick={stopEverything} style={btn('#7f1d1d', { border: `2px solid ${C.red}` })}>⏸ Παύση όλων</button>
         </div>
+
+        {/* Πρόγραμμα βραδιάς */}
+        <Rundown now={now} polls={polls} fx={fx} say={say} />
 
         {/* Παιχνίδι που τρέχει */}
         <div style={{ ...card, borderColor: active ? C.green : C.line }}>
