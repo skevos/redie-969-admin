@@ -7,7 +7,7 @@ interface DashboardUser {
   id: string;
   username: string;
   display_name: string;
-  role: 'owner' | 'admin' | 'producer';
+  role: 'owner' | 'admin' | 'producer' | 'operator';
   producer_id?: string;
   is_active: boolean;
   last_login?: string;
@@ -24,7 +24,7 @@ export default function UsersPage() {
     username: '',
     password: '',
     display_name: '',
-    role: 'producer' as 'owner' | 'admin' | 'producer',
+    role: 'producer' as 'owner' | 'admin' | 'producer' | 'operator',
     producer_id: '',
     is_active: true
   });
@@ -207,7 +207,7 @@ export default function UsersPage() {
                       background: user.role === 'owner' ? '#fef3c7' : user.role === 'admin' ? '#dbeafe' : '#f3f4f6',
                       color: user.role === 'owner' ? '#92400e' : user.role === 'admin' ? '#1e40af' : '#374151'
                     }}>
-                      {user.role === 'owner' ? '👑 Owner' : user.role === 'admin' ? '🛡️ Admin' : '🎙️ Producer'}
+                      {user.role === 'owner' ? '👑 Owner' : user.role === 'admin' ? '🛡️ Admin' : user.role === 'operator' ? '🎛️ Χειριστής' : '🎙️ Producer'}
                     </span>
                   </td>
                   <td style={{ padding: '14px 20px', color: '#6b7280', fontSize: 14 }}>
@@ -303,6 +303,7 @@ export default function UsersPage() {
                 >
                   <option value="producer">🎙️ Producer</option>
                   <option value="admin">🛡️ Admin</option>
+                  <option value="operator">🎛️ Χειριστής Λευκής Νύχτας</option>
                   {!editUser && <option value="owner">👑 Owner</option>}
                 </select>
               </div>

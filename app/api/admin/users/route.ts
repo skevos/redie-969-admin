@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const PUBLIC_USER_COLUMNS = 'id, username, display_name, role, producer_id, is_active, failed_login_attempts, locked_until, last_login, created_at';
-const ROLES = ['owner', 'admin', 'producer'];
+const ROLES = ['owner', 'admin', 'producer', 'operator'];
 
 async function readBody(req: NextRequest): Promise<any> {
   try { return await req.json(); } catch { return null; }

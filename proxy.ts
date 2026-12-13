@@ -40,6 +40,21 @@ export async function proxy(request: NextRequest) {
   const isAdmin = !!session && session.kind === 'admin';
   const internalOk = safeEqual(request.headers.get('x-internal-secret'), secret);
 
+  // 🎛️ Χειριστής Λευκής Νύχτας: βλέπει ΜΟΝΟ τη σελίδα /lefki και ό,τι χρειάζεται αυτή
+  if (session && session.kind === 'admin' && session.role === 'operator') {
+    const allowed =
+      pathname === '/lefki' || pathname.startsWith('/lefki/') ||
+      pathname === '/api/admin/db' ||
+      pathname === '/api/send-notification' ||
+      pathname === '/api/now-playing';
+    if (allowed) return NextResponse.next();
+    if (pathname.startsWith('/api/')) return unauthorized();
+    const to = request.nextUrl.clone();
+    to.pathname = '/lefki';
+    to.search = '';
+    return NextResponse.redirect(to);
+  }
+
   if (pathname === '/api/send-notification' || pathname.startsWith('/api/send-notification/')) {
     return isAdmin || internalOk ? NextResponse.next() : unauthorized();
   }

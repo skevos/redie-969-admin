@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     await db.from('dashboard_users').update(update).eq('id', user.id);
     await logAudit(user.id, 'login_success', { role: user.role, migrated: needsRehash });
 
-    const maxAge = user.role === 'producer' ? PRODUCER_ROLE_MAX_AGE : ADMIN_MAX_AGE;
+    const maxAge = user.role === 'producer' || user.role === 'operator' ? PRODUCER_ROLE_MAX_AGE : ADMIN_MAX_AGE;
     const token = await createSessionToken(
       { uid: user.id, role: user.role, name: user.display_name || user.username, kind: 'admin', pid: user.producer_id ?? null },
       maxAge
