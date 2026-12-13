@@ -1,40 +1,24 @@
 'use client';
 // 🎛️ Λευκή Νύχτα — σελίδα χειριστή.
+// Πάνω: η απλή οθόνη (κατάσταση, τώρα, μετά, κόκκινο κουμπί) — φτιαγμένη για έναν παραγωγό που δεν είναι τεχνικός.
+// Κάτω: χειροκίνητος έλεγχος (ειδοποιήσεις, παιχνίδια, ανακοίνωση). Ανοιχτός για owner/admin, κρυμμένος πίσω από κουμπί για τον χειριστή.
+// Owner: επιπλέον το πρόγραμμα της βραδιάς (αλλαγές + Αυτόματο) και οι έτοιμες ειδοποιήσεις.
 // Ο χειριστής (ρόλος 'operator') βλέπει ΜΟΝΟ αυτή τη σελίδα (proxy.ts).
-// Όλα τα γράμματα περνάνε από /api/admin/db, που επιτρέπει στον χειριστή μόνο:
-// polls, app_animations, app_notifications (νέα εγγραφή), settings (μόνο ανακοίνωση).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminDb } from '../lib/adminDb';
 import { supabase } from '../lib/supabase';
-import Rundown from './Rundown';
+import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
-
-// Εφέ που θέλουν ρυθμίσεις ή που δεν αγγίζει ο χειριστής (η αφιέρωση είναι του studio)
-const HIDDEN_FX = ['dedication', 'birthday', 'lucky_wheel', 'countdown', 'bass_drop', 'text_animation'];
-const NEW_TYPES = ['live_reactions', 'glenti', 'kalymnos_sea', 'vinyl', 'disco_ball', 'lottie_sleigh', 'lottie_sleigh2', 'lottie_tree', 'lottie_tree2', 'lottie_snowglobe', 'lottie_gifts', 'lottie_gift_open', 'lottie_reindeer', 'lottie_snowman', 'lottie_santa', 'lottie_socks', 'lottie_confetti'];
-const FX_EMOJI: Record<string, string> = {
-  snow: '❄️', balloons: '🎈', bubbles: '🫧', fire: '🔥', fireflies: '✨', floating_3d: '⭐', hearts_3d: '💖', equalizer: '🎚️', live_reactions: '😍', glenti: '🍽️', kalymnos_sea: '🌊', vinyl: '💿', disco_ball: '🪩', fireworks: '🎆', confetti: '🎉', hearts: '💖',
-  lottie_sleigh: '🛷', lottie_sleigh2: '🦌', lottie_tree: '🎄', lottie_tree2: '🎄', lottie_snowglobe: '🔮', lottie_gifts: '🎁',
-  lottie_gift_open: '🎁', lottie_reindeer: '🦌', lottie_snowman: '⛄', lottie_santa: '🎅', lottie_socks: '🧦', lottie_confetti: '🎉',
-};
-
-const PUSH_TEMPLATES = [
-  { label: '🎉 Ξεκινάμε', title: '🤍 Λευκή Νύχτα στην Κάλυμνο!', body: 'Ο REDIE 969 παίζει σε όλο το νησί. Άνοιξε την εφαρμογή και μπες στο πάρτι!' },
-  { label: '🎮 Νέο παιχνίδι', title: '🎮 Νέο παιχνίδι τώρα!', body: 'Ψήφισε στην εφαρμογή του REDIE 969 και κέρδισε δώρα!' },
-  { label: '🏆 Νικητές', title: '🏆 Βγήκαν τα αποτελέσματα!', body: 'Δες ποιος κέρδισε στην εφαρμογή του REDIE 969.' },
-  { label: '🎁 Δώρο', title: '🎁 Δώρο για σένα!', body: 'Μπες τώρα στην εφαρμογή του REDIE 969 για να το κερδίσεις.' },
-];
-
 const MINUTES = [2, 5, 10, 15];
 
 type Poll = {
   id: number; question: string; option_1: string; option_2: string; option_3: string | null; option_4: string | null;
   is_active: boolean; sponsor_name: string | null; countdown_end: string | null; show_results: boolean | null; created_at: string;
 };
-type Fx = { id: string; name: string; type: string; is_active: boolean; settings: any };
+type Preset = { id: number; kind: 'planned' | 'emergency'; label: string; title: string; body: string; sort: number };
 
 const C = {
   bg: '#0b0f1a', card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0',
@@ -44,27 +28,22 @@ const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.l
 const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 800, color: C.text };
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 16, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
+const hasBlank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
 
 function optionsOf(p: Poll) {
   return [p.option_1, p.option_2, p.option_3, p.option_4].map((t, i) => ({ i: i + 1, t: (t || '').trim() })).filter((o) => o.t);
 }
 
 export default function LefkiPage() {
-  const [me, setMe] = useState<string>('');
   const [now, setNow] = useState(Date.now());
   const [track, setTrack] = useState<{ title: string; source: string; ok: boolean } | null>(null);
   const [listeners, setListeners] = useState<number | null>(null);
   const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(null);
+  const say = (msg: string, bad = false) => { setToast({ msg, bad }); setTimeout(() => setToast(null), 4500); };
 
-  const say = (msg: string, bad = false) => { setToast({ msg, bad }); setTimeout(() => setToast(null), 4000); };
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
-  // ── Κεφαλίδα: ποιος είναι μέσα, τι παίζει, πόσοι ακούνε
-  useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => r.json()).then((j) => setMe(j?.user?.display_name || j?.user?.username || '')).catch(() => {});
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, []);
-
+  // ── Σταθμός: ζωντανά ή όχι, πόσοι ακούνε
   const loadLive = useCallback(async () => {
     try {
       const r = await fetch('/api/now-playing', { credentials: 'same-origin', cache: 'no-store' });
@@ -77,6 +56,29 @@ export default function LefkiPage() {
     } catch {}
   }, []);
   useEffect(() => { loadLive(); const t = setInterval(loadLive, 15000); return () => clearInterval(t); }, [loadLive]);
+
+  // ── Πρόγραμμα βραδιάς + έτοιμες ειδοποιήσεις + ρόλος
+  const [cues, setCues] = useState<Cue[]>([]);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [auto, setAuto] = useState(false);
+  const [role, setRole] = useState('');
+  const [me, setMe] = useState('');
+  const loadCues = useCallback(async () => {
+    try {
+      const r = await fetch('/api/lefki/cues', { credentials: 'same-origin', cache: 'no-store' });
+      const j = await r.json();
+      if (r.ok) { setCues(j.cues || []); setPresets(j.presets || []); setAuto(!!j.auto); setRole(j.role || ''); setMe(j.name || ''); }
+    } catch {}
+  }, []);
+  useEffect(() => { loadCues(); const t = setInterval(loadCues, 5000); return () => clearInterval(t); }, [loadCues]);
+  const owner = role === 'owner';
+  const editor = role === 'owner' || role === 'admin';
+
+  async function postCue(body: any) {
+    const r = await fetch('/api/lefki/cues', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok, j };
+  }
 
   // ── Παιχνίδια (ψηφοφορίες)
   const [polls, setPolls] = useState<Poll[]>([]);
@@ -101,6 +103,7 @@ export default function LefkiPage() {
     setVotes(out);
   }, []);
   useEffect(() => { loadVotes(active); const t = setInterval(() => loadVotes(active), 3000); return () => clearInterval(t); }, [active?.id, loadVotes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const totalVotes = useMemo(() => Object.values(votes).reduce((a, b) => a + b, 0), [votes]);
 
   const [draft, setDraft] = useState({ question: '', o1: '', o2: '', o3: '', o4: '', sponsor: '' });
   const [minutes, setMinutes] = useState<number>(5);
@@ -114,7 +117,7 @@ export default function LefkiPage() {
     });
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
     setDraft({ question: '', o1: '', o2: '', o3: '', o4: '', sponsor: '' });
-    say('✅ Το παιχνίδι αποθηκεύτηκε. Πάτα ▶ για να ξεκινήσει.');
+    say('✅ Το παιχνίδι αποθηκεύτηκε στα έτοιμα');
     loadPolls();
   }
 
@@ -144,6 +147,7 @@ export default function LefkiPage() {
   const lockLeft = Math.max(0, Math.ceil((pushLockUntil - now) / 1000));
 
   async function sendPush() {
+    if (hasBlank(pushTitle) || hasBlank(pushBody)) { say('Συμπλήρωσε πρώτα ό,τι είναι σε [αγκύλες]', true); setPushConfirm(false); return; }
     setPushBusy(true);
     try {
       const r = await fetch('/api/send-notification', {
@@ -162,33 +166,27 @@ export default function LefkiPage() {
       setPushBusy(false); setPushConfirm(false);
     }
   }
-
+  function usePreset(p: Preset) { setPushTitle(p.title); setPushBody(p.body); setPushConfirm(false); }
   function pushForPoll(p: Poll) {
     setPushTitle(p.sponsor_name ? `🎮 Παιχνίδι από ${p.sponsor_name}!` : '🎮 Νέο παιχνίδι τώρα!');
     setPushBody(`${p.question} Ψήφισε τώρα στην εφαρμογή του REDIE 969!`);
     document.getElementById('push')?.scrollIntoView({ behavior: 'smooth' });
   }
 
-  // ── Εφέ στην εφαρμογή
-  const [fx, setFx] = useState<Fx[]>([]);
-  const loadFx = useCallback(async () => {
-    const { data } = await adminDb.from('app_animations').select('id, name, type, is_active, settings').order('name');
-    // Χριστουγεννιάτικα πρώτα, μετά τα υπόλοιπα
-    const list = ((data as Fx[]) || []).filter((a) => !HIDDEN_FX.includes(a.type));
-    list.sort((a, b) => Number(b.type.startsWith('lottie_')) - Number(a.type.startsWith('lottie_')) || a.name.localeCompare(b.name));
-    setFx(list);
-  }, []);
-  useEffect(() => { loadFx(); const t = setInterval(loadFx, 15000); return () => clearInterval(t); }, [loadFx]);
-
-  async function toggleFx(a: Fx) {
-    const update: any = { is_active: !a.is_active };
-    if (!a.is_active && NEW_TYPES.includes(a.type)) update.settings = { ...(a.settings || {}), started_at: new Date().toISOString() };
-    const { error } = await adminDb.from('app_animations').update(update).eq('id', a.id);
-    if (error) { say('Σφάλμα: ' + error.message, true); return; }
-    loadFx();
+  // Έτοιμες ειδοποιήσεις: προσθήκη/σβήσιμο (owner/admin)
+  const [newPreset, setNewPreset] = useState<{ kind: 'planned' | 'emergency'; title: string; body: string } | null>(null);
+  async function savePreset() {
+    if (!newPreset) return;
+    const { ok, j } = await postCue({ action: 'preset_save', preset: newPreset });
+    if (!ok) { say(j.error || 'Δεν αποθηκεύτηκε', true); return; }
+    setNewPreset(null); say('💾 Η ειδοποίηση μπήκε στις έτοιμες'); loadCues();
+  }
+  async function deletePreset(p: Preset) {
+    if (!confirm(`Σβήνω την έτοιμη ειδοποίηση «${p.label}»;`)) return;
+    await postCue({ action: 'preset_delete', id: p.id }); loadCues();
   }
 
-  // ── Ανακοίνωση (μπάρα μέσα στην εφαρμογή)
+  // ── Ανακοίνωση μέσα στην εφαρμογή
   const [ann, setAnn] = useState('');
   const [annOn, setAnnOn] = useState(false);
   const loadAnn = useCallback(async () => {
@@ -196,194 +194,280 @@ export default function LefkiPage() {
     if (data) { setAnn((data as any).announcement || ''); setAnnOn(!!(data as any).announcement_active); }
   }, []);
   useEffect(() => { loadAnn(); }, [loadAnn]);
-
   async function saveAnn(on: boolean) {
+    if (on && hasBlank(ann)) { say('Συμπλήρωσε πρώτα ό,τι είναι σε [αγκύλες]', true); return; }
     const { error } = await adminDb.from('settings').update({ announcement: ann.trim(), announcement_active: on }).eq('id', 1);
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
     setAnnOn(on);
     say(on ? '📢 Η ανακοίνωση φαίνεται στην εφαρμογή' : '📢 Η ανακοίνωση κρύφτηκε');
   }
 
-  // ── Παύση όλων
+  // ── Το κόκκινο κουμπί
   async function stopEverything() {
-    if (!confirm('Σταματάω ΟΛΑ: παιχνίδια, εφέ και ανακοίνωση. Σίγουρα;')) return;
+    if (!confirm('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;')) return;
+    await postCue({ action: 'pause' });
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).eq('is_active', true);
     await adminDb.from('app_animations').update({ is_active: false }).eq('is_active', true).neq('type', 'dedication');
     await adminDb.from('settings').update({ announcement_active: false }).eq('id', 1);
     setAnnOn(false);
-    say('⏸ Όλα σταμάτησαν');
-    loadPolls(); loadFx();
+    say('⏸ Όλα σταμάτησαν. Η μουσική παίζει κανονικά. Πάρε τηλέφωνο τον Σκεύο.');
+    loadPolls(); loadCues();
   }
 
-  const totalVotes = useMemo(() => Object.values(votes).reduce((a, b) => a + b, 0), [votes]);
+  // ── «Μετά» από το πρόγραμμα
+  const next = cues.find((c) => c.status === 'pending' || c.status === 'failed') || null;
+  const nextIn = next ? Math.round((new Date(next.at).getTime() - now) / 1000) : null;
+  const [nextBusy, setNextBusy] = useState(false);
+  async function runNext() {
+    if (!next) return;
+    if (next.kind === 'push' && !confirm(`Στέλνω σε ΟΛΑ τα κινητά:\n\n${next.payload?.title}\n${next.payload?.body}`)) return;
+    setNextBusy(true);
+    const { ok, j } = await postCue({ action: 'run', id: next.id });
+    say(ok ? `✅ ${j.result}` : `❌ ${j.result || j.error || 'Δεν έγινε'}`, !ok);
+    setNextBusy(false); loadCues(); loadPolls(); loadAnn();
+  }
+
+  const [manualOpen, setManualOpen] = useState(false);
+  useEffect(() => { if (editor) setManualOpen(true); }, [editor]);
+
   const live = track?.source === 'live';
-  const clock = new Date(now).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' });
+  const health = !track ? 'wait' : !track.ok ? 'bad' : live ? 'ok' : 'warn';
+  const clock = new Date(now).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const fmtIn = (s: number) => { const a = Math.abs(s); const h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), x = a % 60; return `${h ? h + 'ω ' : ''}${m}′ ${String(x).padStart(2, '0')}″`; };
   const ready = polls.filter((p) => !p.is_active);
+  const planned = presets.filter((p) => p.kind === 'planned');
+  const emergency = presets.filter((p) => p.kind === 'emergency');
+  const sayOnAir = next?.kind === 'note' ? next.payload?.text : null;
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif' }}>
       {/* Κεφαλίδα */}
       <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#0b0f1aee', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: 20 }}>🤍 Λευκή Νύχτα <span style={{ color: C.red }}>REDIE 969</span></div>
-        <div style={{ fontSize: 22, fontWeight: 800, color: C.dim }}>{clock}</div>
         <div style={{ flex: 1 }} />
-        <div style={{ padding: '6px 12px', borderRadius: 999, background: !track ? C.line : live ? '#14532d' : track.ok ? '#78350f' : '#7f1d1d', fontWeight: 800, fontSize: 13 }}>
-          {!track ? '…' : live ? '🎙️ ΖΩΝΤΑΝΑ ΑΠΟ STUDIO' : track.ok ? '⚠️ ΑΥΤΟΜΑΤΟ (Radio.co)' : '❌ Δεν απαντά ο σταθμός'}
-        </div>
-        <div style={{ padding: '6px 12px', borderRadius: 999, background: C.line, fontWeight: 800, fontSize: 13 }}>🎧 {listeners ?? '…'} ακούνε</div>
+        <div style={{ fontSize: 26, fontWeight: 900 }}>{clock}</div>
         <div style={{ color: C.dim, fontSize: 13 }}>{me}</div>
         <a href="/logout" style={{ color: C.dim, fontSize: 13 }}>Έξοδος</a>
       </div>
 
-      <div style={{ padding: 18, display: 'grid', gap: 18, gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', alignItems: 'start', maxWidth: 1400, margin: '0 auto' }}>
-        {/* Τι παίζει */}
-        <div style={{ ...card, gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 28 }}>🎵</div>
-          <div style={{ flex: 1, minWidth: 200 }}>
-            <div style={{ color: C.dim, fontSize: 12, fontWeight: 700 }}>ΠΑΙΖΕΙ ΤΩΡΑ</div>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>{track?.title || '—'}</div>
+      <div style={{ padding: 18, display: 'grid', gap: 16, maxWidth: 900, margin: '0 auto' }}>
+        {/* 1. Κατάσταση */}
+        <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, background: health === 'ok' ? '#0f2a1a' : health === 'warn' ? '#2a2110' : health === 'bad' ? '#2a1010' : C.card, borderColor: health === 'ok' ? C.green : health === 'warn' ? C.amber : health === 'bad' ? C.red : C.line }}>
+          <div style={{ fontSize: 34 }}>{health === 'ok' ? '✅' : health === 'warn' ? '⚠️' : health === 'bad' ? '❌' : '…'}</div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 20, fontWeight: 900 }}>
+              {health === 'ok' ? 'Όλα δουλεύουν' : health === 'warn' ? 'Παίζει, αλλά ΟΧΙ από το studio' : health === 'bad' ? 'Ο σταθμός δεν απαντά' : 'Έλεγχος…'}
+            </div>
+            <div style={{ color: C.dim, fontSize: 14 }}>
+              {health === 'warn' ? 'Ακούγεται η αυτόματη λίστα του Radio.co. Πάρε τηλέφωνο τον Σκεύο. · ' : health === 'bad' ? 'Πάρε τηλέφωνο τον Σκεύο. · ' : ''}
+              {listeners !== null ? `🎧 ${listeners} στην εφαρμογή · ` : ''}{auto ? '🤖 Όλα γίνονται αυτόματα' : '✋ Το πρόγραμμα το πατάς εσύ'}
+            </div>
+            {track?.title && <div style={{ color: C.dim, fontSize: 13, marginTop: 2 }}>🎵 {track.title}</div>}
           </div>
-          <button onClick={stopEverything} style={btn('#7f1d1d', { border: `2px solid ${C.red}` })}>⏸ Παύση όλων</button>
         </div>
 
-        {/* Πρόγραμμα βραδιάς */}
-        <Rundown now={now} polls={polls} fx={fx} say={say} />
-
-        {/* Παιχνίδι που τρέχει */}
+        {/* 2. Τώρα γίνεται */}
         <div style={{ ...card, borderColor: active ? C.green : C.line }}>
-          <h2 style={h2}>🎮 Παιχνίδι τώρα</h2>
+          <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>ΤΩΡΑ ΓΙΝΕΤΑΙ</div>
           {!active ? (
-            <div style={{ color: C.dim }}>Δεν τρέχει παιχνίδι. Διάλεξε ένα από τα «Έτοιμα παιχνίδια» και πάτα ▶.</div>
+            <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎶 Μουσική</div>
           ) : (
             <>
-              <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{active.question}</div>
-              {active.sponsor_name && <div style={{ color: C.amber, fontWeight: 700, marginBottom: 8 }}>Χορηγός: {active.sponsor_name}</div>}
-              <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-                <div style={{ padding: '6px 12px', borderRadius: 999, background: C.line, fontWeight: 800 }}>🗳️ {totalVotes} ψήφοι</div>
-                {activeLeft !== null && (
-                  <div style={{ padding: '6px 12px', borderRadius: 999, background: activeLeft > 0 ? '#14532d' : '#7f1d1d', fontWeight: 800 }}>
-                    {activeLeft > 0 ? `⏱ ${mmss(activeLeft)}` : '⏱ Έληξε ο χρόνος'}
-                  </div>
-                )}
+              <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎮 {active.question}{active.sponsor_name ? ` · από ${active.sponsor_name}` : ''}</div>
+              <div style={{ color: C.dim, marginTop: 4 }}>
+                {activeLeft !== null ? (activeLeft > 0 ? `Τελειώνει σε ${mmss(activeLeft)}` : 'Έληξε ο χρόνος') : 'Χωρίς χρόνο'} · {totalVotes} ψήφοι
               </div>
-              {optionsOf(active).map((o) => {
-                const v = votes[o.i] || 0;
-                const pct = totalVotes ? Math.round((v / totalVotes) * 100) : 0;
-                const lead = totalVotes > 0 && v === Math.max(...Object.values(votes));
-                return (
-                  <div key={o.i} style={{ marginBottom: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, marginBottom: 4 }}>
-                      <span>{lead ? '🏆 ' : ''}{o.t}</span><span>{v} · {pct}%</span>
+              <div style={{ marginTop: 10 }}>
+                {optionsOf(active).map((o) => {
+                  const v = votes[o.i] || 0;
+                  const pct = totalVotes ? Math.round((v / totalVotes) * 100) : 0;
+                  const lead = totalVotes > 0 && v === Math.max(...Object.values(votes));
+                  return (
+                    <div key={o.i} style={{ marginBottom: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, marginBottom: 3 }}>
+                        <span>{lead ? '🏆 ' : ''}{o.t}</span><span>{v} · {pct}%</span>
+                      </div>
+                      <div style={{ height: 10, borderRadius: 999, background: '#0e1424', overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: lead ? C.green : C.blue, transition: 'width .4s' }} />
+                      </div>
                     </div>
-                    <div style={{ height: 12, borderRadius: 999, background: '#0e1424', overflow: 'hidden' }}>
-                      <div style={{ width: `${pct}%`, height: '100%', background: lead ? C.green : C.blue, transition: 'width .4s' }} />
-                    </div>
-                  </div>
-                );
-              })}
-              <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-                <button onClick={() => stopPoll(active)} style={btn(C.red)}>⏹ Τέλος παιχνιδιού</button>
-                <button onClick={() => pushForPoll(active)} style={btn(C.blue)}>📣 Ειδοποίηση για αυτό</button>
+                  );
+                })}
               </div>
             </>
           )}
         </div>
 
-        {/* Ειδοποιήσεις */}
-        <div id="push" style={card}>
-          <h2 style={h2}>🔔 Ειδοποίηση σε όλα τα κινητά</h2>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            {PUSH_TEMPLATES.map((t) => (
-              <button key={t.label} onClick={() => { setPushTitle(t.title); setPushBody(t.body); }} style={btn('#1f2a44', { fontSize: 13, padding: '8px 12px' })}>{t.label}</button>
-            ))}
-          </div>
-          <input style={{ ...input, marginBottom: 8 }} placeholder="Τίτλος" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} maxLength={60} />
-          <textarea style={{ ...input, minHeight: 80, marginBottom: 10, resize: 'vertical' }} placeholder="Μήνυμα" value={pushBody} onChange={(e) => setPushBody(e.target.value)} maxLength={180} />
-          {!pushConfirm ? (
-            <button
-              disabled={!pushTitle.trim() || !pushBody.trim() || lockLeft > 0}
-              onClick={() => setPushConfirm(true)}
-              style={btn(lockLeft > 0 || !pushTitle.trim() || !pushBody.trim() ? '#33405e' : C.red, { width: '100%' })}
-            >
-              {lockLeft > 0 ? `Περίμενε ${lockLeft}″ για την επόμενη` : '🚀 Αποστολή σε όλους'}
-            </button>
+        {/* 3. Μετά */}
+        <div style={{ ...card, borderColor: next && nextIn !== null && nextIn <= 0 ? C.amber : C.line }}>
+          {!next ? (
+            <div style={{ color: C.dim }}>{cues.length ? '🏁 Το πρόγραμμα της βραδιάς τελείωσε.' : 'Δεν υπάρχει ακόμα πρόγραμμα βραδιάς.'}</div>
           ) : (
-            <div style={{ background: '#2a1010', border: `1px solid ${C.red}`, borderRadius: 12, padding: 12 }}>
-              <div style={{ fontWeight: 800, marginBottom: 6 }}>Σίγουρα; Θα το πάρουν ΟΛΑ τα κινητά:</div>
-              <div style={{ fontWeight: 800 }}>{pushTitle}</div>
-              <div style={{ color: C.dim, marginBottom: 10 }}>{pushBody}</div>
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button disabled={pushBusy} onClick={sendPush} style={btn(C.red, { flex: 1 })}>{pushBusy ? 'Στέλνω…' : '✅ ΝΑΙ, στείλε'}</button>
-                <button disabled={pushBusy} onClick={() => setPushConfirm(false)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+            <>
+              <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>
+                ΜΕΤΑ, ΣΤΙΣ {hhmm(next.at)} · {nextIn !== null && nextIn > 0 ? `σε ${fmtIn(nextIn)}` : 'ΤΩΡΑ'}
               </div>
-            </div>
+              <div style={{ fontSize: 19, fontWeight: 800, marginTop: 2 }}>{KIND[next.kind]?.icon} {next.label || KIND[next.kind]?.name}</div>
+              {sayOnAir ? (
+                <div style={{ marginTop: 8, padding: 12, borderRadius: 12, background: '#2a2110', color: '#fcd34d', fontWeight: 700, fontSize: 16 }}>🎙️ {sayOnAir}</div>
+              ) : (
+                <div style={{ color: C.dim, marginTop: 4 }}>{describe(next, polls, [])}</div>
+              )}
+              {next.status === 'failed' && <div style={{ color: C.red, fontWeight: 700, marginTop: 6 }}>❌ {next.result}</div>}
+              {needsFix(next) && <div style={{ color: C.amber, fontWeight: 700, marginTop: 6 }}>⚠️ Δεν είναι έτοιμο ακόμα, το κανονίζει ο Σκεύος</div>}
+              {!auto && (
+                <button onClick={runNext} disabled={nextBusy} style={btn(nextIn !== null && nextIn <= 0 ? C.green : '#1f6f3f', { width: '100%', marginTop: 12, fontSize: 20, padding: '18px' })}>
+                  {nextBusy ? 'Γίνεται…' : '▶ Πάτα τώρα'}
+                </button>
+              )}
+              {auto && <div style={{ color: C.dim, fontSize: 13, marginTop: 8 }}>🤖 Θα γίνει μόνο του στην ώρα του. Δεν χρειάζεται να πατήσεις τίποτα.</div>}
+            </>
           )}
         </div>
 
-        {/* Έτοιμα παιχνίδια */}
-        <div style={card}>
-          <h2 style={h2}>📋 Έτοιμα παιχνίδια</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <span style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>Διάρκεια:</span>
-            {MINUTES.map((m) => (
-              <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
-            ))}
-            <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
-          </div>
-          {ready.length === 0 && <div style={{ color: C.dim }}>Δεν υπάρχουν έτοιμα παιχνίδια. Φτιάξε ένα παρακάτω.</div>}
-          <div style={{ display: 'grid', gap: 8, maxHeight: 420, overflowY: 'auto' }}>
-            {ready.map((p) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}` }}>
-                <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.question}</div>
-                  <div style={{ color: C.dim, fontSize: 12 }}>{optionsOf(p).map((o) => o.t).join(' · ')}{p.sponsor_name ? ` — ${p.sponsor_name}` : ''}</div>
-                </div>
+        {/* 4. Κόκκινο κουμπί */}
+        <div>
+          <button onClick={stopEverything} style={btn(C.red, { width: '100%', fontSize: 22, padding: '20px' })}>⏸ Σταμάτα τα όλα</button>
+          <div style={{ color: C.dim, fontSize: 13, textAlign: 'center', marginTop: 6 }}>Μόνο αν δεις κάτι λάθος στην εφαρμογή. Η μουσική συνεχίζει. Μετά πάρε τηλέφωνο τον Σκεύο.</div>
+        </div>
+
+        {/* ═════════ Χειροκίνητος έλεγχος ═════════ */}
+        {!manualOpen ? (
+          <button onClick={() => setManualOpen(true)} style={btn('#1f2a44', { width: '100%', marginTop: 10 })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
+              <div style={{ flex: 1, height: 1, background: C.line }} />
+              <div style={{ color: C.dim, fontWeight: 800, fontSize: 13 }}>🔧 ΧΕΙΡΟΚΙΝΗΤΟΣ ΕΛΕΓΧΟΣ</div>
+              <div style={{ flex: 1, height: 1, background: C.line }} />
+              {!editor && <button onClick={() => setManualOpen(false)} style={btn('#1f2a44', { padding: '6px 10px', fontSize: 12 })}>Κρύψε</button>}
+            </div>
+
+            {/* Ειδοποιήσεις */}
+            <div id="push" style={card}>
+              <h2 style={h2}>🔔 Ειδοποίηση σε όλα τα κινητά</h2>
+              {planned.length > 0 && <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, margin: '4px 0 6px' }}>ΕΤΟΙΜΕΣ</div>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                {planned.map((p) => (
+                  <span key={p.id} style={{ display: 'inline-flex', gap: 2 }}>
+                    <button onClick={() => usePreset(p)} style={btn('#1f2a44', { fontSize: 13, padding: '8px 12px' })}>{p.label}{hasBlank(p.title + p.body) ? ' ⚠️' : ''}</button>
+                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#1f2a44', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
+                  </span>
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
+              {emergency.length > 0 && <div style={{ color: C.amber, fontSize: 12, fontWeight: 800, margin: '8px 0 6px' }}>ΕΚΤΑΚΤΕΣ</div>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                {emergency.map((p) => (
+                  <span key={p.id} style={{ display: 'inline-flex', gap: 2 }}>
+                    <button onClick={() => usePreset(p)} style={btn('#3a2a10', { fontSize: 13, padding: '8px 12px' })}>{p.label}</button>
+                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#3a2a10', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
+                  </span>
+                ))}
+              </div>
+              <input style={{ ...input, marginBottom: 8 }} placeholder="Τίτλος" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} maxLength={60} />
+              <textarea style={{ ...input, minHeight: 80, marginBottom: 10, resize: 'vertical' }} placeholder="Μήνυμα" value={pushBody} onChange={(e) => setPushBody(e.target.value)} maxLength={180} />
+              {!pushConfirm ? (
+                <button
+                  disabled={!pushTitle.trim() || !pushBody.trim() || lockLeft > 0}
+                  onClick={() => setPushConfirm(true)}
+                  style={btn(lockLeft > 0 || !pushTitle.trim() || !pushBody.trim() ? '#33405e' : C.red, { width: '100%' })}
+                >
+                  {lockLeft > 0 ? `Περίμενε ${lockLeft}″ για την επόμενη` : '🚀 Αποστολή σε όλους'}
+                </button>
+              ) : (
+                <div style={{ background: '#2a1010', border: `1px solid ${C.red}`, borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontWeight: 800, marginBottom: 6 }}>Σίγουρα; Θα το πάρουν ΟΛΑ τα κινητά:</div>
+                  <div style={{ fontWeight: 800 }}>{pushTitle}</div>
+                  <div style={{ color: C.dim, marginBottom: 10 }}>{pushBody}</div>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button disabled={pushBusy} onClick={sendPush} style={btn(C.red, { flex: 1 })}>{pushBusy ? 'Στέλνω…' : '✅ ΝΑΙ, στείλε'}</button>
+                    <button disabled={pushBusy} onClick={() => setPushConfirm(false)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                  </div>
+                </div>
+              )}
+              {editor && (
+                !newPreset ? (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                    <button onClick={() => setNewPreset({ kind: 'planned', title: pushTitle, body: pushBody })} style={btn('#1f2a44', { fontSize: 13 })}>➕ Νέα έτοιμη</button>
+                    <button onClick={() => setNewPreset({ kind: 'emergency', title: pushTitle, body: pushBody })} style={btn('#3a2a10', { fontSize: 13 })}>➕ Νέα έκτακτη</button>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.line}`, display: 'grid', gap: 8 }}>
+                    <div style={{ fontWeight: 800 }}>{newPreset.kind === 'emergency' ? '➕ Νέα έκτακτη ειδοποίηση' : '➕ Νέα έτοιμη ειδοποίηση'}</div>
+                    <input style={input} placeholder="Τίτλος" value={newPreset.title} onChange={(e) => setNewPreset({ ...newPreset, title: e.target.value })} maxLength={60} />
+                    <textarea style={{ ...input, minHeight: 70 }} placeholder="Μήνυμα" value={newPreset.body} onChange={(e) => setNewPreset({ ...newPreset, body: e.target.value })} maxLength={180} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={savePreset} style={btn(C.blue, { flex: 1 })}>💾 Αποθήκευση</button>
+                      <button onClick={() => setNewPreset(null)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
 
-        {/* Νέο παιχνίδι */}
-        <div style={card}>
-          <h2 style={h2}>➕ Νέο παιχνίδι</h2>
-          <input style={{ ...input, marginBottom: 8 }} placeholder="Ερώτηση (π.χ. Ποιο τραγούδι θέλετε μετά;)" value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-            <input style={input} placeholder="Απάντηση 1" value={draft.o1} onChange={(e) => setDraft({ ...draft, o1: e.target.value })} />
-            <input style={input} placeholder="Απάντηση 2" value={draft.o2} onChange={(e) => setDraft({ ...draft, o2: e.target.value })} />
-            <input style={input} placeholder="Απάντηση 3 (προαιρ.)" value={draft.o3} onChange={(e) => setDraft({ ...draft, o3: e.target.value })} />
-            <input style={input} placeholder="Απάντηση 4 (προαιρ.)" value={draft.o4} onChange={(e) => setDraft({ ...draft, o4: e.target.value })} />
-          </div>
-          <input style={{ ...input, marginBottom: 10 }} placeholder="Χορηγός / μαγαζί (προαιρ.)" value={draft.sponsor} onChange={(e) => setDraft({ ...draft, sponsor: e.target.value })} />
-          <button onClick={createPoll} style={btn(C.blue, { width: '100%' })}>💾 Αποθήκευση</button>
-        </div>
+            {/* Παιχνίδι που τρέχει: κουμπιά */}
+            {active && (
+              <div style={{ ...card, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ flex: 1, fontWeight: 800 }}>🎮 Τρέχει: {active.question}</div>
+                <button onClick={() => stopPoll(active)} style={btn(C.red)}>⏹ Τέλος παιχνιδιού</button>
+                <button onClick={() => pushForPoll(active)} style={btn(C.blue)}>📣 Ειδοποίηση για αυτό</button>
+              </div>
+            )}
 
-        {/* Εφέ */}
-        <div style={card}>
-          <h2 style={h2}>✨ Εφέ στην εφαρμογή</h2>
-          <div style={{ color: C.dim, fontSize: 13, marginBottom: 10 }}>Πάτα για να ανάψει / να σβήσει. Τα πράσινα παίζουν τώρα.</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8 }}>
-            {fx.map((a) => (
-              <button key={a.id} onClick={() => toggleFx(a)} style={{ ...btn(a.is_active ? C.green : '#1f2a44', { padding: '14px 8px', fontSize: 13 }), border: a.is_active ? `2px solid ${C.green}` : '2px solid transparent' }}>
-                <div style={{ fontSize: 26 }}>{FX_EMOJI[a.type] || '✨'}</div>
-                <div>{a.name}</div>
-                {a.is_active && <div style={{ fontSize: 11, marginTop: 2 }}>● ΠΑΙΖΕΙ</div>}
-              </button>
-            ))}
-          </div>
-        </div>
+            {/* Έτοιμα παιχνίδια */}
+            <div style={card}>
+              <h2 style={h2}>📋 Έτοιμα παιχνίδια</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                <span style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>Διάρκεια:</span>
+                {MINUTES.map((m) => (
+                  <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
+                ))}
+                <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
+              </div>
+              {ready.length === 0 && <div style={{ color: C.dim }}>Δεν υπάρχουν έτοιμα παιχνίδια.</div>}
+              <div style={{ display: 'grid', gap: 8 }}>
+                {ready.map((p) => (
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}` }}>
+                    <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.question}</div>
+                      <div style={{ color: C.dim, fontSize: 12 }}>{optionsOf(p).map((o) => o.t).join(' · ')}{p.sponsor_name ? ` — ${p.sponsor_name}` : ''}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-        {/* Ανακοίνωση */}
-        <div style={card}>
-          <h2 style={h2}>📢 Ανακοίνωση μέσα στην εφαρμογή</h2>
-          <textarea style={{ ...input, minHeight: 70, marginBottom: 10, resize: 'vertical' }} placeholder="π.χ. 🤍 Λευκή Νύχτα: ο REDIE 969 παίζει σε όλη την Κάλυμνο!" value={ann} onChange={(e) => setAnn(e.target.value)} maxLength={160} />
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button onClick={() => saveAnn(true)} disabled={!ann.trim()} style={btn(ann.trim() ? C.green : '#33405e', { flex: 1 })}>{annOn ? '🔁 Ενημέρωση' : '👁 Εμφάνιση'}</button>
-            <button onClick={() => saveAnn(false)} disabled={!annOn} style={btn(annOn ? C.red : '#33405e', { flex: 1 })}>🙈 Απόκρυψη</button>
-          </div>
-          <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>{annOn ? '● Φαίνεται τώρα στην εφαρμογή' : 'Κρυμμένη'}</div>
-        </div>
+            {/* Νέο παιχνίδι */}
+            <div style={card}>
+              <h2 style={h2}>➕ Νέο παιχνίδι</h2>
+              <input style={{ ...input, marginBottom: 8 }} placeholder="Ερώτηση (π.χ. Ποιο τραγούδι θέλετε μετά;)" value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                <input style={input} placeholder="Απάντηση 1" value={draft.o1} onChange={(e) => setDraft({ ...draft, o1: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 2" value={draft.o2} onChange={(e) => setDraft({ ...draft, o2: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 3 (προαιρ.)" value={draft.o3} onChange={(e) => setDraft({ ...draft, o3: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 4 (προαιρ.)" value={draft.o4} onChange={(e) => setDraft({ ...draft, o4: e.target.value })} />
+              </div>
+              <input style={{ ...input, marginBottom: 10 }} placeholder="Χορηγός / μαγαζί (προαιρ.)" value={draft.sponsor} onChange={(e) => setDraft({ ...draft, sponsor: e.target.value })} />
+              <button onClick={createPoll} style={btn(C.blue, { width: '100%' })}>💾 Αποθήκευση στα έτοιμα</button>
+            </div>
+
+            {/* Ανακοίνωση */}
+            <div style={card}>
+              <h2 style={h2}>📢 Ανακοίνωση μέσα στην εφαρμογή</h2>
+              <textarea style={{ ...input, minHeight: 70, marginBottom: 10, resize: 'vertical' }} placeholder="π.χ. 🤍 Λευκή Νύχτα: ο REDIE 969 παίζει σε όλη την Κάλυμνο!" value={ann} onChange={(e) => setAnn(e.target.value)} maxLength={160} />
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button onClick={() => saveAnn(true)} disabled={!ann.trim()} style={btn(ann.trim() ? C.green : '#33405e', { flex: 1 })}>{annOn ? '🔁 Ενημέρωση' : '👁 Εμφάνιση'}</button>
+                <button onClick={() => saveAnn(false)} disabled={!annOn} style={btn(annOn ? C.red : '#33405e', { flex: 1 })}>🙈 Απόκρυψη</button>
+              </div>
+              <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>{annOn ? '● Φαίνεται τώρα στην εφαρμογή' : 'Κρυμμένη'}</div>
+            </div>
+
+            {/* Πρόγραμμα βραδιάς: μόνο owner/admin */}
+            {editor && <Rundown now={now} polls={polls} fx={[]} say={say} cues={cues} auto={auto} owner={owner} reload={loadCues} />}
+          </>
+        )}
       </div>
 
       {toast && (

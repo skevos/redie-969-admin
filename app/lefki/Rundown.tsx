@@ -3,16 +3,16 @@
 // Χειριστής: βλέπει το επόμενο και πατάει «ΕΠΟΜΕΝΟ ▶». Owner/admin: επιπλέον φτιάχνει/αλλάζει γραμμές.
 // Μόνο ο owner ανοίγει/κλείνει το «Αυτόματο» (τότε ο server τρέχει κάθε γραμμή στην ώρα της).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 
-type Cue = {
+export type Cue = {
   id: number; at: string; kind: string; label: string | null; payload: any;
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; result: string | null; done_at: string | null; run_by: string | null;
 };
 type PollLite = { id: number; question: string; sponsor_name: string | null };
 type FxLite = { id: string; name: string; type: string };
 
-const KIND: Record<string, { icon: string; name: string }> = {
+export const KIND: Record<string, { icon: string; name: string }> = {
   push: { icon: '🔔', name: 'Ειδοποίηση σε όλους' },
   poll_start: { icon: '▶️', name: 'Ξεκίνα παιχνίδι' },
   poll_stop: { icon: '⏹', name: 'Τέλος παιχνιδιού' },
@@ -27,13 +27,13 @@ const C = { card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0', r
 const input: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 15, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '10px 14px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 14, cursor: 'pointer', ...extra });
 
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
+export const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('el-GR', { weekday: 'short', day: 'numeric', month: 'numeric' });
 // <input type="datetime-local"> θέλει τοπική ώρα χωρίς ζώνη
 const toLocalInput = (iso: string) => { const d = new Date(iso); const off = d.getTimezoneOffset() * 60000; return new Date(d.getTime() - off).toISOString().slice(0, 16); };
 const hasBlank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
 
-function describe(c: Cue, polls: PollLite[], fx: FxLite[]) {
+export function describe(c: Cue, polls: PollLite[], fx: FxLite[]) {
   const p = c.payload || {};
   switch (c.kind) {
     case 'push': return `${p.title || ''} — ${p.body || ''}`;
@@ -45,7 +45,7 @@ function describe(c: Cue, polls: PollLite[], fx: FxLite[]) {
   }
 }
 
-function needsFix(c: Cue) {
+export function needsFix(c: Cue) {
   const p = c.payload || {};
   if (c.kind === 'push') return hasBlank(p.title) || hasBlank(p.body) || !p.title || !p.body;
   if (c.kind === 'announce_on') return hasBlank(p.text) || !p.text;
@@ -56,26 +56,15 @@ function needsFix(c: Cue) {
 
 const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '' };
 
-export default function Rundown({ now, polls, fx, say }: { now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void }) {
-  const [cues, setCues] = useState<Cue[]>([]);
-  const [auto, setAuto] = useState(false);
-  const [role, setRole] = useState('');
+export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload }: {
+  now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void;
+  cues: Cue[]; auto: boolean; owner: boolean; reload: () => void;
+}) {
   const [busy, setBusy] = useState<number | null>(null);
-  const [confirmId, setConfirmId] = useState<number | null>(null);
   const [edit, setEdit] = useState<typeof EMPTY | null>(null);
   const [showAll, setShowAll] = useState(false);
-
-  const editor = role === 'owner' || role === 'admin';
-  const owner = role === 'owner';
-
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch('/api/lefki/cues', { credentials: 'same-origin', cache: 'no-store' });
-      const j = await r.json();
-      if (r.ok) { setCues(j.cues || []); setAuto(!!j.auto); setRole(j.role || ''); }
-    } catch {}
-  }, []);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  const editor = true;
+  const load = reload;
 
   async function post(body: any) {
     const r = await fetch('/api/lefki/cues', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -84,7 +73,7 @@ export default function Rundown({ now, polls, fx, say }: { now: number; polls: P
   }
 
   async function run(c: Cue) {
-    setBusy(c.id); setConfirmId(null);
+    setBusy(c.id);
     const { ok, j } = await post({ action: 'run', id: c.id, again: c.status === 'done' });
     say(ok ? `✅ ${j.result}` : `❌ ${j.result || j.error || 'Δεν έγινε'}`, !ok);
     setBusy(null); load();
@@ -94,7 +83,7 @@ export default function Rundown({ now, polls, fx, say }: { now: number; polls: P
     if (!auto && !confirm('Ανοίγω το ΑΥΤΟΜΑΤΟ: ο server θα τρέχει κάθε γραμμή μόνος του στην ώρα της. Σίγουρα;')) return;
     const { ok, j } = await post({ action: 'auto', on: !auto });
     if (!ok) { say(j.error || 'Δεν έγινε', true); return; }
-    setAuto(!!j.auto); say(j.auto ? '🤖 Αυτόματο ON' : '✋ Αυτόματο OFF (μόνο με κουμπί)');
+    say(j.auto ? '🤖 Αυτόματο ON' : '✋ Αυτόματο OFF (μόνο με κουμπί)'); load();
   }
 
   async function save() {
@@ -125,7 +114,7 @@ export default function Rundown({ now, polls, fx, say }: { now: number; polls: P
   return (
     <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, gridColumn: '1 / -1' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Πρόγραμμα βραδιάς</h2>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Πρόγραμμα βραδιάς (μόνο εσύ το αλλάζεις)</h2>
         <span style={{ color: C.dim, fontSize: 13 }}>{doneCount}/{cues.length} έγιναν</span>
         <div style={{ flex: 1 }} />
         <div style={{ padding: '6px 12px', borderRadius: 999, fontWeight: 800, fontSize: 13, background: auto ? '#14532d' : '#33405e' }}>
@@ -133,36 +122,6 @@ export default function Rundown({ now, polls, fx, say }: { now: number; polls: P
         </div>
         {owner && <button onClick={toggleAuto} style={btn(auto ? C.red : C.green)}>{auto ? 'Κλείσε αυτόματο' : 'Άνοιξε αυτόματο'}</button>}
       </div>
-
-      {/* Επόμενο */}
-      {next ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: 14, borderRadius: 14, background: '#0e1424', border: `2px solid ${nextIn !== null && nextIn <= 0 ? C.amber : C.line}`, marginBottom: 14 }}>
-          <div style={{ textAlign: 'center', minWidth: 90 }}>
-            <div style={{ fontSize: 26, fontWeight: 900 }}>{hhmm(next.at)}</div>
-            <div style={{ fontSize: 12, color: nextIn !== null && nextIn <= 0 ? C.amber : C.dim, fontWeight: 700 }}>
-              {nextIn === null ? '' : nextIn > 0 ? `σε ${fmtIn(nextIn)}` : `ώρα του! (${fmtIn(nextIn)})`}
-            </div>
-          </div>
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontWeight: 800, fontSize: 17 }}>{KIND[next.kind]?.icon} {next.label || KIND[next.kind]?.name}</div>
-            <div style={{ color: C.dim, fontSize: 14 }}>{describe(next, polls, fx)}</div>
-            {needsFix(next) && <div style={{ color: C.amber, fontSize: 13, fontWeight: 700 }}>⚠️ Θέλει συμπλήρωση πριν τρέξει</div>}
-            {next.status === 'failed' && <div style={{ color: C.red, fontSize: 13, fontWeight: 700 }}>❌ {next.result}</div>}
-          </div>
-          {confirmId === next.id ? (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => run(next)} disabled={busy === next.id} style={btn(C.red, { fontSize: 16, padding: '14px 18px' })}>{busy === next.id ? '…' : '✅ ΝΑΙ, τρέξ’ το'}</button>
-              <button onClick={() => setConfirmId(null)} style={btn('#33405e')}>Άκυρο</button>
-            </div>
-          ) : (
-            <button onClick={() => (next.kind === 'push' ? setConfirmId(next.id) : run(next))} disabled={busy === next.id} style={btn(C.green, { fontSize: 18, padding: '16px 22px' })}>
-              {busy === next.id ? 'Τρέχει…' : 'ΕΠΟΜΕΝΟ ▶'}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div style={{ color: C.dim, marginBottom: 14 }}>{cues.length ? '🏁 Όλο το πρόγραμμα έγινε.' : 'Δεν υπάρχει πρόγραμμα ακόμα.'}</div>
-      )}
 
       {/* Λίστα */}
       <div style={{ display: 'grid', gap: 6 }}>
@@ -203,7 +162,7 @@ export default function Rundown({ now, polls, fx, say }: { now: number; polls: P
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <input type="datetime-local" style={input} value={edit.at} onChange={(e) => setEdit({ ...edit, at: e.target.value })} />
               <select style={input} value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>
-                {Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.name}</option>)}
+                {Object.entries(KIND).filter(([k]) => k !== 'fx_on' && k !== 'fx_off').map(([k, v]) => <option key={k} value={k}>{v.icon} {v.name}</option>)}
               </select>
             </div>
             <input style={input} placeholder="Τίτλος γραμμής (π.χ. Κουίζ Καλύμνου — Ερώτηση 1)" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
