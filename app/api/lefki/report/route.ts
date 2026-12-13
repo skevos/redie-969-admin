@@ -36,6 +36,12 @@ export async function GET(req: NextRequest) {
     ]);
     games.push({ question: poll?.question || 'Παιχνίδι', votes: count || 0 });
   }
+  // 🎁 Moments του χορηγού: πόσοι πήραν το δώρο
+  const momentIds = Array.from(new Set(done.map((c: any) => c.metric?.moment_id).filter(Boolean)));
+  for (const mid of momentIds) {
+    const { data: m } = await db.from('presence_moments').select('title, claims_count').eq('id', mid).maybeSingle();
+    if (m) games.push({ question: m.title, votes: Number(m.claims_count) || 0, moment: true });
+  }
   const listeners = Math.max(0, ...done.map((c: any) => Number(c.metric?.listeners) || 0));
   const chatOn = done.find((c: any) => c.kind === 'chat_sponsor_on' && c.sponsor_id === id);
   const chatOff = done.find((c: any) => c.kind === 'chat_sponsor_off' && c.sponsor_id === id);

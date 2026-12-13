@@ -22,6 +22,8 @@ export const KIND: Record<string, { icon: string; name: string }> = {
   announce_off: { icon: '🙈', name: 'Κρύψε ανακοίνωση' },
   note: { icon: '📝', name: 'Υπενθύμιση (δεν κάνει τίποτα)' },
   chat_sponsor_on: { icon: '💬', name: 'Χορηγός στο chat' },
+  moment_start: { icon: '🎁', name: 'Πέφτει δώρο (Moment)' },
+  moment_stop: { icon: '⏹', name: 'Τέλος δώρου (Moment)' },
   chat_sponsor_off: { icon: '💬', name: 'Τέλος χορηγού στο chat' },
 };
 
@@ -41,6 +43,7 @@ export function describe(c: Cue, polls: PollLite[], fx: FxLite[]) {
     case 'push': return `${p.title || ''} — ${p.body || ''}`;
     case 'poll_start': { const q = polls.find((x) => x.id === Number(p.poll_id)); return `${q ? q.question : '⚠️ δεν έχει διαλεχτεί παιχνίδι'}${p.minutes ? ` · ${p.minutes}′` : ''}`; }
     case 'fx_on': case 'fx_off': { const a = fx.find((x) => x.id === p.anim_id); return a ? a.name : c.kind === 'fx_off' ? 'όλα τα εφέ' : '⚠️ δεν έχει διαλεχτεί εφέ'; }
+    case 'moment_start': return `${p.title || '🎁 Δώρο από [χορηγός]!'} · ${p.minutes || 3}′ · ${p.max_claims || 10} νικητές`;
     case 'announce_on': return p.text || '';
     case 'note': return p.text || '';
     default: return '';
@@ -52,11 +55,12 @@ export function needsFix(c: Cue) {
   if (c.kind === 'push') return hasBlank(p.title) || hasBlank(p.body) || !p.title || !p.body;
   if (c.kind === 'announce_on') return hasBlank(p.text) || !p.text;
   if (c.kind === 'poll_start') return !p.poll_id;
+  if (c.kind === 'moment_start') return hasBlank(p.title) || hasBlank(p.description);
   if (c.kind === 'fx_on') return !p.anim_id;
   return false;
 }
 
-const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '', raw: {} as any };
+const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '', max_claims: '10', raw: {} as any };
 
 export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, reload }: {
   now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean>;
@@ -93,6 +97,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
     const payload: any = { ...(edit.raw || {}) }; // κρατάω ό,τι άλλο έχει η γραμμή (π.χ. όνομα παιχνιδιού)
     if (edit.kind === 'push') { payload.title = edit.title.trim(); payload.body = edit.body.trim(); }
     if (edit.kind === 'announce_on' || edit.kind === 'note') payload.text = edit.text.trim();
+    if (edit.kind === 'moment_start') { payload.title = edit.title.trim(); payload.description = edit.body.trim(); payload.minutes = Number(edit.minutes) || 3; payload.max_claims = Number(edit.max_claims) || 10; }
     if (edit.kind === 'poll_start') { payload.poll_id = Number(edit.poll_id) || null; payload.minutes = Number(edit.minutes) || 0; }
     if (edit.kind === 'fx_on' || edit.kind === 'fx_off') payload.anim_id = edit.anim_id || null;
     const { ok, j } = await post({ action: 'save', cue: { id: edit.id || undefined, at: new Date(edit.at).toISOString(), kind: edit.kind, label: edit.label, payload } });
@@ -103,7 +108,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
   function openEdit(c?: Cue) {
     if (!c) { setEdit({ ...EMPTY }); return; }
     const p = (c as any).raw_payload || c.payload || {};
-    setEdit({ id: c.id, at: toLocalInput(c.at), kind: c.kind, label: c.label || '', title: p.title || '', body: p.body || '', text: p.text || '', poll_id: p.poll_id ? String(p.poll_id) : '', minutes: String(p.minutes ?? 5), anim_id: p.anim_id || '', raw: p });
+    setEdit({ id: c.id, at: toLocalInput(c.at), kind: c.kind, label: c.label || '', title: p.title || '', body: p.body || '', text: p.text || '', poll_id: p.poll_id ? String(p.poll_id) : '', minutes: String(p.minutes ?? 5), anim_id: p.anim_id || '', max_claims: String(p.max_claims ?? 10), raw: p, ...(c.kind === 'moment_start' ? { body: p.description || '', minutes: String(p.minutes ?? 3) } : {}) });
   }
 
   const pending = cues.filter((c) => c.status === 'pending' || c.status === 'failed');
@@ -171,6 +176,16 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
             {edit.kind === 'push' && (<>
               <input style={input} placeholder="Τίτλος ειδοποίησης" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} maxLength={60} />
               <textarea style={{ ...input, minHeight: 70 }} placeholder="Μήνυμα" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} maxLength={180} />
+            </>)}
+            {edit.kind === 'moment_start' && (<>
+              <input style={input} placeholder="Τίτλος στην οθόνη (π.χ. 🎁 Δώρο από [χορηγός]!)" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+              <input style={input} placeholder="Κείμενο (π.χ. Πάτα «Το θέλω!»: οι πρώτοι κερδίζουν [δώρο])" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <select style={input} value={edit.minutes} onChange={(e) => setEdit({ ...edit, minutes: e.target.value })}>
+                  {['1', '2', '3', '5', '10'].map((m) => <option key={m} value={m}>{m}′ ανοιχτό</option>)}
+                </select>
+                <input style={input} type="number" min={1} placeholder="Πόσοι νικητές" value={edit.max_claims} onChange={(e) => setEdit({ ...edit, max_claims: e.target.value })} />
+              </div>
             </>)}
             {(edit.kind === 'announce_on' || edit.kind === 'note') && (
               <textarea style={{ ...input, minHeight: 70 }} placeholder={edit.kind === 'note' ? 'Τι πρέπει να γίνει (π.χ. Παρουσιαστής: αναγγελία Κουίζ)' : 'Κείμενο ανακοίνωσης'} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />

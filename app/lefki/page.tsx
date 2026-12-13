@@ -126,6 +126,23 @@ export default function LefkiPage() {
   useEffect(() => { loadVotes(active); const t = setInterval(() => loadVotes(active), 3000); return () => clearInterval(t); }, [active?.id, loadVotes]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalVotes = useMemo(() => Object.values(votes).reduce((a, b) => a + b, 0), [votes]);
 
+  // ── 🎁 Moment (δώρο στην οθόνη) που τρέχει
+  type Moment = { id: string; title: string; sponsor_name: string | null; start_at: string; end_at: string; claims_count: number | null; max_claims: number | null };
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const loadMoment = useCallback(async () => {
+    try {
+      const { data } = await supabase.from('presence_moments').select('id, title, sponsor_name, start_at, end_at, claims_count, max_claims, is_active').eq('is_active', true).order('start_at', { ascending: false }).limit(1).maybeSingle();
+      const m = data as any;
+      setMoment(m && new Date(m.end_at).getTime() > Date.now() && new Date(m.start_at).getTime() <= Date.now() + 60000 ? m : null);
+    } catch {}
+  }, []);
+  useEffect(() => { loadMoment(); const t = setInterval(loadMoment, 3000); return () => clearInterval(t); }, [loadMoment]);
+  async function stopMoment() {
+    const { error } = await adminDb.from('presence_moments').update({ is_active: false }).eq('is_active', true);
+    if (error) { say('Σφάλμα: ' + error.message, true); return; }
+    say('⏹ Το δώρο σταμάτησε'); loadMoment();
+  }
+
   const [draft, setDraft] = useState({ question: '', o1: '', o2: '', o3: '', o4: '', sponsor: '' });
   const [minutes, setMinutes] = useState<number>(5);
 
@@ -242,7 +259,7 @@ export default function LefkiPage() {
     for (let n = 1; n <= 6; n++) {
       const inSlot = cues.filter((c: any) => c.slot === n);
       if (!inSlot.length) continue;
-      const g = inSlot.find((c) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
+      const g = inSlot.find((c) => c.kind === 'poll_start' || c.kind === 'moment_start' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
       const base = String(g.payload?.game || g.payload?.text || g.label || '').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
       out.push({ n, at: g.at, name: base, sponsorId: (inSlot.find((c: any) => c.sponsor_id) as any)?.sponsor_id ?? null });
     }
@@ -267,21 +284,22 @@ export default function LefkiPage() {
 
   // ── Το κόκκινο κουμπί
   async function stopEverything() {
-    if (!(await ask('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;'))) return;
+    if (!(await ask('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια και δώρα (Moments)\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;'))) return;
     await postCue({ action: 'pause' });
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).eq('is_active', true);
+    await adminDb.from('presence_moments').update({ is_active: false }).eq('is_active', true);
     await adminDb.from('app_animations').update({ is_active: false }).eq('is_active', true).neq('type', 'dedication');
     await adminDb.from('settings').update({ announcement_active: false }).eq('id', 1);
     setAnnOn(false);
     say('⏸ Όλα σταμάτησαν. Η μουσική παίζει κανονικά. Πάρε τηλέφωνο τον Σκεύο.');
-    loadPolls(); loadCues();
+    loadPolls(); loadCues(); loadMoment();
   }
 
   // ── «Μετά» από το πρόγραμμα
   const next = cues.find((c) => c.status === 'pending' || c.status === 'failed') || null;
   const nextIn = next ? Math.round((new Date(next.at).getTime() - now) / 1000) : null;
   // Επόμενο παιχνίδι: γραμμή «ΞΕΚΙΝΑ» ή έναρξη ψηφοφορίας που δεν έχει γίνει
-  const isGame = (c: Cue) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
+  const isGame = (c: Cue) => c.kind === 'poll_start' || c.kind === 'moment_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
   const gameName = (c: Cue) => {
     if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
     const base = String(c.payload?.game || c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -341,10 +359,21 @@ export default function LefkiPage() {
         </div>
 
         {/* 2. Τώρα γίνεται */}
-        <div style={{ ...card, borderColor: active ? C.green : C.line }}>
+        <div style={{ ...card, borderColor: active || moment ? C.green : C.line }}>
           <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>ΤΩΡΑ ΓΙΝΕΤΑΙ</div>
+          {moment && (
+            <div style={{ marginTop: 4, marginBottom: active ? 14 : 0 }}>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>🎁 {moment.title}{moment.sponsor_name ? ` · από ${moment.sponsor_name}` : ''}</div>
+              <div style={{ color: C.dim, marginTop: 4 }}>
+                Λήγει σε {mmss(Math.max(0, Math.round((new Date(moment.end_at).getTime() - now) / 1000)))} · το πήραν {moment.claims_count || 0}{moment.max_claims ? ` από ${moment.max_claims}` : ''}
+              </div>
+              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το δώρο «${moment.title}»;`)) stopMoment(); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+                ⏹ Σταμάτα μόνο το δώρο
+              </button>
+            </div>
+          )}
           {!active ? (
-            <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎶 Μουσική</div>
+            !moment && <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎶 Μουσική</div>
           ) : (
             <>
               <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎮 {active.question}{active.sponsor_name ? ` · από ${active.sponsor_name}` : ''}</div>

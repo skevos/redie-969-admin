@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from './supabaseAdmin';
 export type Cue = {
   id: number;
   at: string;
-  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off';
+  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off' | 'moment_start' | 'moment_stop';
   label: string | null;
   payload: any;
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -97,6 +97,29 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const { error } = await db.from('polls').update(update).eq('id', pollId);
       if (error) throw new Error(error.message);
       return { result: `Ξεκίνησε «${poll.question}»${minutes ? ` για ${minutes}′` : ''}`, metric: { ...metric, poll_id: pollId } };
+    }
+
+    case 'moment_start': {
+      // 🎁 Moment: δώρο στην οθόνη, το παίρνουν οι πρώτοι (η βάση δίνει ένα ανά κινητό)
+      const title = fillText(p.title || '🎁 Δώρο από [χορηγός]!', sponsor, all).trim();
+      const description = fillText(p.description || 'Πάτα «Το θέλω!»: οι πρώτοι κερδίζουν [δώρο]', sponsor, all).trim();
+      if (hasBlank(title, description)) throw new Error('Έχει ακόμα [κενό] (λείπει χορηγός ή δώρο;). Συμπλήρωσέ το.');
+      const minutes = Math.max(1, Number(p.minutes) || 3);
+      const max_claims = Math.max(1, Number(p.max_claims) || 10);
+      await db.from('presence_moments').update({ is_active: false }).eq('is_active', true);
+      const nowIso = new Date().toISOString();
+      const { data: ins, error } = await db.from('presence_moments').insert({
+        title, description, start_at: nowIso, end_at: new Date(Date.now() + minutes * 60000).toISOString(),
+        sponsor_name: sponsor?.name || null, max_claims, is_active: true,
+      }).select('id').single();
+      if (error) throw new Error(error.message);
+      return { result: `Έπεσε το δώρο «${title}» για ${minutes}′ (${max_claims} νικητές)`, metric: { ...metric, moment_id: ins?.id } };
+    }
+
+    case 'moment_stop': {
+      const { error } = await db.from('presence_moments').update({ is_active: false }).eq('is_active', true);
+      if (error) throw new Error(error.message);
+      return { result: 'Σταμάτησε το δώρο (Moment)', metric };
     }
 
     case 'poll_stop': {

@@ -55,7 +55,7 @@ export default function SponsorReport() {
         {d.games.length > 0 && (
           <div style={{ marginBottom: 18 }}>
             <div style={{ fontWeight: 800, marginBottom: 6 }}>🎮 Το παιχνίδι σας</div>
-            {d.games.map((g: any, i: number) => <div key={i} style={{ color: '#374151' }}>«{g.question}» · {g.votes} συμμετοχές</div>)}
+            {d.games.map((g: any, i: number) => <div key={i} style={{ color: '#374151' }}>«{g.question}» · {g.votes} {g.moment ? 'πήραν το δώρο' : 'συμμετοχές'}</div>)}
           </div>
         )}
         {d.pushes.length > 0 && (
