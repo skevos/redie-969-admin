@@ -13,6 +13,8 @@ import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
 const MINUTES = [2, 5, 10, 15];
+// Το «Πάτα τώρα» ανοίγει μόνο λίγο πριν την ώρα, για να μη φύγει κάτι μέρες νωρίτερα
+const EARLY_S = 10 * 60;
 
 type Poll = {
   id: number; question: string; option_1: string; option_2: string; option_3: string | null; option_4: string | null;
@@ -316,11 +318,15 @@ export default function LefkiPage() {
               )}
               {next.status === 'failed' && <div style={{ color: C.red, fontWeight: 700, marginTop: 6 }}>❌ {next.result}</div>}
               {needsFix(next) && <div style={{ color: C.amber, fontWeight: 700, marginTop: 6 }}>⚠️ Δεν είναι έτοιμο ακόμα, το κανονίζει ο Σκεύος</div>}
-              {!auto && (
+              {!auto && (nextIn !== null && nextIn > EARLY_S ? (
+                <div style={{ marginTop: 12, padding: 14, borderRadius: 12, background: '#0e1424', color: C.dim, textAlign: 'center', fontWeight: 700 }}>
+                  Το κουμπί ανοίγει 10′ πριν την ώρα του
+                </div>
+              ) : (
                 <button onClick={runNext} disabled={nextBusy} style={btn(nextIn !== null && nextIn <= 0 ? C.green : '#1f6f3f', { width: '100%', marginTop: 12, fontSize: 20, padding: '18px' })}>
                   {nextBusy ? 'Γίνεται…' : '▶ Πάτα τώρα'}
                 </button>
-              )}
+              ))}
               {auto && <div style={{ color: C.dim, fontSize: 13, marginTop: 8 }}>🤖 Θα γίνει μόνο του στην ώρα του. Δεν χρειάζεται να πατήσεις τίποτα.</div>}
             </>
           )}
