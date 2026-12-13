@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from "react";
 
 type Req = { id: number; song: string; for_name: string | null; from_name: string | null; message: string | null; created_at: string; answers?: { label: string; value: string; role?: string }[] | null };
 
-const AUTO_STOP_SECONDS = 45; // dedication animation stops by itself after this
+// The dedication stays on screen for the whole song: the server (Supabase cron) closes it
+// when the next song starts, or after 6 minutes at most. Stop closes it at once.
+const PANEL_CLEAR_SECONDS = 6 * 60;
 
 export default function SongRequestsPanel({ variant = 'card' }: { variant?: 'card' | 'floating' }) {
   const [requests, setRequests] = useState<Req[]>([]);
@@ -57,9 +59,9 @@ export default function SongRequestsPanel({ variant = 'card' }: { variant?: 'car
       const d = await post({ action, id: req.id });
       if (d?.warning) alert(d.warning);
       if (action === 'air' && d?.started_at) {
-        setOnAir({ song: req.song, until: Date.now() + AUTO_STOP_SECONDS * 1000 });
+        setOnAir({ song: req.song, until: Date.now() + PANEL_CLEAR_SECONDS * 1000 });
         if (stopTimer.current) clearTimeout(stopTimer.current);
-        stopTimer.current = setTimeout(() => { post({ action: 'stop_dedication', started_at: d.started_at }).catch(() => {}); setOnAir(null); }, AUTO_STOP_SECONDS * 1000);
+        stopTimer.current = setTimeout(() => setOnAir(null), PANEL_CLEAR_SECONDS * 1000);
       }
       setRequests(prev => prev.filter(x => x.id !== req.id));
       lastCount.current = Math.max(0, lastCount.current - 1);

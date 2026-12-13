@@ -59,9 +59,9 @@ export async function POST(request: NextRequest) {
       unique.push(t);
     }
 
-    // Send in parallel (limited concurrency) so 300 tokens finish well inside the 60s limit
+    // Send in parallel (limited concurrency) so 3,000+ tokens finish in a few seconds
     let firstError = '';
-    const CONCURRENCY = 25;
+    const CONCURRENCY = 100; // 3.000+ κινητά σε λίγα δευτερόλεπτα
     let next = 0;
     const sendOne = async (t: string) => {
       try {
