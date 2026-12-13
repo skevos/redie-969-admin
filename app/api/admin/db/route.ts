@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!(op === 'select' ? READ_TABLES : TABLES).has(table)) return jsonError(`Table not allowed: ${table}`, 403);
   // 🎛️ Χειριστής Λευκής Νύχτας: μόνο ό,τι χρειάζεται η σελίδα /lefki
   if (s.role === 'operator') {
-    const OP_READ = new Set(['polls', 'poll_votes', 'app_animations', 'app_notifications', 'settings', 'presence_moments']);
+    const OP_READ = new Set(['polls', 'poll_votes', 'app_animations', 'app_notifications', 'settings', 'presence_moments', 'song_requests']);
     const OP_WRITE = new Set(['polls', 'app_animations', 'app_notifications', 'settings', 'presence_moments']);
     if (!(op === 'select' ? OP_READ : OP_WRITE).has(table)) return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
     if (op === 'delete' || op === 'upsert') return jsonError('Δεν επιτρέπεται στον χειριστή', 403);

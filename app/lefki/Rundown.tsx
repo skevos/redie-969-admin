@@ -23,6 +23,8 @@ export const KIND: Record<string, { icon: string; name: string }> = {
   note: { icon: '📝', name: 'Υπενθύμιση (δεν κάνει τίποτα)' },
   chat_sponsor_on: { icon: '💬', name: 'Χορηγός στο chat' },
   moment_start: { icon: '🎁', name: 'Πέφτει δώρο (Moment)' },
+  form_open: { icon: '📝', name: 'Άνοιξε φόρμα παιχνιδιού' },
+  form_close: { icon: '🔒', name: 'Κλείσε φόρμα παιχνιδιού' },
   moment_stop: { icon: '⏹', name: 'Τέλος δώρου (Moment)' },
   chat_sponsor_off: { icon: '💬', name: 'Τέλος χορηγού στο chat' },
 };
@@ -44,6 +46,7 @@ export function describe(c: Cue, polls: PollLite[], fx: FxLite[]) {
     case 'poll_start': { const q = polls.find((x) => x.id === Number(p.poll_id)); return `${q ? q.question : '⚠️ δεν έχει διαλεχτεί παιχνίδι'}${p.minutes ? ` · ${p.minutes}′` : ''}`; }
     case 'fx_on': case 'fx_off': { const a = fx.find((x) => x.id === p.anim_id); return a ? a.name : c.kind === 'fx_off' ? 'όλα τα εφέ' : '⚠️ δεν έχει διαλεχτεί εφέ'; }
     case 'moment_start': return `${p.title || '🎁 Δώρο από [χορηγός]!'} · ${p.minutes || 3}′ · ${p.max_claims || 10} νικητές`;
+    case 'form_open': return `${p.game || p.title || 'Φόρμα'} · ${p.minutes || 10}′`;
     case 'announce_on': return p.text || '';
     case 'note': return p.text || '';
     default: return '';
@@ -56,6 +59,7 @@ export function needsFix(c: Cue) {
   if (c.kind === 'announce_on') return hasBlank(p.text) || !p.text;
   if (c.kind === 'poll_start') return !p.poll_id;
   if (c.kind === 'moment_start') return hasBlank(p.title) || hasBlank(p.description);
+  if (c.kind === 'form_open') return hasBlank(p.title) || hasBlank(p.subtitle) || hasBlank(p.done_text);
   if (c.kind === 'fx_on') return !p.anim_id;
   return false;
 }
@@ -169,7 +173,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <input type="datetime-local" style={input} value={edit.at} onChange={(e) => setEdit({ ...edit, at: e.target.value })} />
               <select style={input} value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>
-                {Object.entries(KIND).filter(([k]) => k !== 'fx_on' && k !== 'fx_off').map(([k, v]) => <option key={k} value={k}>{v.icon} {v.name}</option>)}
+                {Object.entries(KIND).filter(([k]) => !['fx_on', 'fx_off', 'form_open', 'form_close'].includes(k) || k === edit.kind).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.name}</option>)}
               </select>
             </div>
             <input style={input} placeholder="Τίτλος γραμμής (π.χ. Κουίζ Καλύμνου — Ερώτηση 1)" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />

@@ -17,7 +17,7 @@ export const maxDuration = 60;
 // POST   {action:'delete', id}         → σβήσιμο (owner, admin)
 // POST   {action:'reset', id}          → ξανά «σε αναμονή» (owner, admin)
 
-const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note', 'chat_sponsor_on', 'chat_sponsor_off', 'moment_start', 'moment_stop'];
+const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note', 'chat_sponsor_on', 'chat_sponsor_off', 'moment_start', 'moment_stop', 'form_open', 'form_close'];
 
 export async function GET(req: NextRequest) {
   const s = await requireAdmin(req);
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   const shown = (cues || []).map((c: any) => {
     const sp = c.sponsor_id ? all.find((x) => x.id === c.sponsor_id) || null : null;
     const p = { ...(c.payload || {}) };
-    for (const k of ['title', 'body', 'text', 'description']) if (typeof p[k] === 'string') p[k] = fillText(p[k], sp, all);
+    for (const k of ['title', 'body', 'text', 'description', 'subtitle', 'done_text']) if (typeof p[k] === 'string') p[k] = fillText(p[k], sp, all);
     return { ...c, payload: p, raw_payload: c.payload, sponsor_name: sp?.name || null };
   });
   const isEditor = s.role === 'owner' || s.role === 'admin';

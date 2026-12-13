@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   // Γραμμές του χορηγού + ο τελικός (slot 6) που είναι κοινός για όλους
   const { data: cues } = await db
     .from('lefki_cues')
-    .select('id, at, kind, label, status, done_at, slot, sponsor_id, metric, result')
+    .select('id, at, kind, label, status, done_at, slot, sponsor_id, metric, result, payload')
     .or(`sponsor_id.eq.${id},slot.eq.6`)
     .order('at', { ascending: true });
   const done = (cues || []).filter((c: any) => c.status === 'done');
@@ -41,6 +41,12 @@ export async function GET(req: NextRequest) {
   for (const mid of momentIds) {
     const { data: m } = await db.from('presence_moments').select('title, claims_count').eq('id', mid).maybeSingle();
     if (m) games.push({ question: m.title, votes: Number(m.claims_count) || 0, moment: true });
+  }
+  // 📝 Φόρμες του χορηγού: πόσοι έπαιξαν (μία συμμετοχή ανά κινητό)
+  for (const c of done.filter((x: any) => x.kind === 'form_open' && x.metric?.form_id)) {
+    const { data: rows } = await db.from('song_requests').select('device_id').eq('form_id', c.metric.form_id).gte('created_at', c.metric.opened_at || c.done_at).limit(5000);
+    const uniq = new Set((rows || []).map((r: any) => r.device_id || Math.random()));
+    games.push({ question: c.payload?.game || c.label?.replace(/:.*$/, '') || 'Φόρμα', votes: uniq.size, form: true });
   }
   const listeners = Math.max(0, ...done.map((c: any) => Number(c.metric?.listeners) || 0));
   const chatOn = done.find((c: any) => c.kind === 'chat_sponsor_on' && c.sponsor_id === id);

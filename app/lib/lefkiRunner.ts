@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from './supabaseAdmin';
 export type Cue = {
   id: number;
   at: string;
-  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off' | 'moment_start' | 'moment_stop';
+  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off' | 'moment_start' | 'moment_stop' | 'form_open' | 'form_close';
   label: string | null;
   payload: any;
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -84,6 +84,8 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       if (!pollId) throw new Error('Δεν έχει διαλεχτεί παιχνίδι');
       const { data: poll } = await db.from('polls').select('id, question').eq('id', pollId).maybeSingle();
       if (!poll) throw new Error('Το παιχνίδι δεν υπάρχει πια');
+      const { data: full } = await db.from('polls').select('question, option_1, option_2, option_3, option_4').eq('id', pollId).maybeSingle();
+      if (full && hasBlank(full.question, full.option_1, full.option_2, full.option_3, full.option_4)) throw new Error('Η ψηφοφορία έχει ακόμα [κενό] (π.χ. [τραγούδι 1]). Συμπλήρωσέ τη.');
       await db.from('polls').update({ is_active: false, countdown_end: null }).neq('id', pollId);
       const minutes = Number(p.minutes) || 0;
       const countdown_end = minutes > 0 ? new Date(Date.now() + minutes * 60000).toISOString() : null;
@@ -120,6 +122,40 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const { error } = await db.from('presence_moments').update({ is_active: false }).eq('is_active', true);
       if (error) throw new Error(error.message);
       return { result: 'Σταμάτησε το δώρο (Moment)', metric };
+    }
+
+    case 'form_open': {
+      // 📝 Φόρμα παιχνιδιού (λέξη / αριθμός / κλήρωση): παίρνει το κουμπί της εφαρμογής όσο είναι ανοιχτή
+      const formId = Number(p.form_id);
+      if (!formId) throw new Error('Δεν έχει οριστεί φόρμα');
+      const title = fillText(p.title || '', sponsor, all).trim();
+      const subtitle = fillText(p.subtitle || '', sponsor, all).trim();
+      const done_text = fillText(p.done_text || '', sponsor, all).trim();
+      if (hasBlank(title, subtitle, done_text)) throw new Error('Έχει ακόμα [κενό] (λείπει χορηγός ή δώρο;). Συμπλήρωσέ το.');
+      const { data: prev } = await db.from('app_forms').select('id').eq('is_active', true).neq('id', formId);
+      const prevIds = (prev || []).map((r: any) => r.id);
+      if (prevIds.length) await db.from('app_forms').update({ is_active: false }).in('id', prevIds);
+      const upd: any = { is_active: true };
+      if (title) upd.title = title;
+      if (subtitle) upd.subtitle = subtitle;
+      if (done_text) upd.done_text = done_text;
+      const { error } = await db.from('app_forms').update(upd).eq('id', formId);
+      if (error) throw new Error(error.message);
+      return { result: `Άνοιξε η φόρμα «${title || formId}»`, metric: { ...metric, form_id: formId, mode: p.mode || 'raffle', opened_at: new Date().toISOString(), restore: prevIds } };
+    }
+
+    case 'form_close': {
+      const { data: on } = await db.from('lefki_cues').select('metric').eq('kind', 'form_open').eq('slot', cue.slot ?? -1).eq('status', 'done').order('done_at', { ascending: false }).limit(1).maybeSingle();
+      const m = (on as any)?.metric || {};
+      const formId = Number(p.form_id) || Number(m.form_id);
+      if (formId) await db.from('app_forms').update({ is_active: false }).eq('id', formId);
+      if (Array.isArray(m.restore) && m.restore.length) await db.from('app_forms').update({ is_active: true }).in('id', m.restore);
+      let entries: number | null = null;
+      if (formId && m.opened_at) {
+        const { count } = await db.from('song_requests').select('id', { count: 'exact', head: true }).eq('form_id', formId).gte('created_at', m.opened_at);
+        entries = count ?? null;
+      }
+      return { result: `Έκλεισε η φόρμα${entries !== null ? ` · ${entries} συμμετοχές` : ''}`, metric: { ...metric, form_id: formId, entries } };
     }
 
     case 'poll_stop': {

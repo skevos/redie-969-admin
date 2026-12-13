@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminDb } from '../lib/adminDb';
 import { supabase } from '../lib/supabase';
 import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
+import Raffle, { RaffleGame } from './Raffle';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
@@ -259,7 +260,7 @@ export default function LefkiPage() {
     for (let n = 1; n <= 6; n++) {
       const inSlot = cues.filter((c: any) => c.slot === n);
       if (!inSlot.length) continue;
-      const g = inSlot.find((c) => c.kind === 'poll_start' || c.kind === 'moment_start' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
+      const g = inSlot.find((c) => c.kind === 'poll_start' || c.kind === 'moment_start' || c.kind === 'form_open' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
       const base = String(g.payload?.game || g.payload?.text || g.label || '').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
       out.push({ n, at: g.at, name: base, sponsorId: (inSlot.find((c: any) => c.sponsor_id) as any)?.sponsor_id ?? null });
     }
@@ -299,7 +300,7 @@ export default function LefkiPage() {
   const next = cues.find((c) => c.status === 'pending' || c.status === 'failed') || null;
   const nextIn = next ? Math.round((new Date(next.at).getTime() - now) / 1000) : null;
   // Επόμενο παιχνίδι: γραμμή «ΞΕΚΙΝΑ» ή έναρξη ψηφοφορίας που δεν έχει γίνει
-  const isGame = (c: Cue) => c.kind === 'poll_start' || c.kind === 'moment_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
+  const isGame = (c: Cue) => c.kind === 'poll_start' || c.kind === 'moment_start' || c.kind === 'form_open' || /ΞΕΚΙΝΑ/i.test(c.label || '');
   const gameName = (c: Cue) => {
     if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
     const base = String(c.payload?.game || c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -308,6 +309,14 @@ export default function LefkiPage() {
   };
   const nextGame = cues.find((c) => (c.status === 'pending' || c.status === 'failed') && isGame(c)) || null;
   const nextGameIn = nextGame ? Math.round((new Date(nextGame.at).getTime() - now) / 1000) : null;
+  // 🎟 Κλήρωση: η τελευταία φόρμα παιχνιδιού που άνοιξε (για 60′ μετά)
+  const raffle: RaffleGame | null = (() => {
+    const f = [...cues].reverse().find((c: any) => c.kind === 'form_open' && c.status === 'done' && c.done_at && now - new Date(c.done_at).getTime() < 60 * 60000);
+    if (!f) return null;
+    const p = (f as any).payload || {};
+    const sp = (f as any).sponsor_id ? sponsors.find((x) => x.id === (f as any).sponsor_id) : null;
+    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null };
+  })();
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {
     if (!next) return;
@@ -403,6 +412,9 @@ export default function LefkiPage() {
             </>
           )}
         </div>
+
+        {/* 🎟 Κλήρωση */}
+        {raffle && raffle.formId > 0 && <Raffle key={raffle.formId + raffle.openedAt} g={raffle} say={say} />}
 
         {/* 2β. Επόμενο παιχνίδι */}
         <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderColor: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.line }}>
