@@ -10,6 +10,7 @@ import { adminDb } from '../lib/adminDb';
 import { supabase } from '../lib/supabase';
 import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 import Raffle, { RaffleGame } from './Raffle';
+import GameSheet from './GameSheet';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
@@ -271,6 +272,9 @@ export default function LefkiPage() {
     return out;
   }, [cues]);
 
+  // 🔎 Πλήρης αναφορά παιχνιδιού (πατάς πάνω σε παιχνίδι)
+  const [sheetSlot, setSheetSlot] = useState<number | null>(null);
+
   // ── Ανακοίνωση μέσα στην εφαρμογή
   const [ann, setAnn] = useState('');
   const [annOn, setAnnOn] = useState(false);
@@ -421,8 +425,8 @@ export default function LefkiPage() {
         {/* 🎟 Κλήρωση */}
         {raffle && raffle.formId > 0 && <Raffle key={raffle.formId + raffle.openedAt} g={raffle} say={say} ask={ask} />}
 
-        {/* 2β. Επόμενο παιχνίδι */}
-        <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderColor: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.line }}>
+        {/* 2β. Επόμενο παιχνίδι (πατάς → πλήρης αναφορά) */}
+        <div onClick={() => (nextGame as any)?.slot && setSheetSlot((nextGame as any).slot)} style={{ ...card, cursor: (nextGame as any)?.slot ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderColor: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.line }}>
           <div style={{ fontSize: 30 }}>🎮</div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>ΕΠΟΜΕΝΟ ΠΑΙΧΝΙΔΙ</div>
@@ -444,6 +448,34 @@ export default function LefkiPage() {
             </div>
           )}
         </div>
+
+        {/* 2γ. Όλα τα παιχνίδια: πατάς πάνω → ποιος χορηγός, πού φαίνεται, τι έγινε */}
+        {slots.length > 0 && (
+          <div style={card}>
+            <div style={{ color: C.dim, fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🎮 ΤΑ ΠΑΙΧΝΙΔΙΑ ΤΗΣ ΒΡΑΔΙΑΣ · πάτα πάνω για πλήρη αναφορά</div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {slots.map((g) => {
+                const rows = cues.filter((c: any) => c.slot === g.n);
+                const done = rows.filter((c) => c.status === 'done').length;
+                const failed = rows.some((c) => c.status === 'failed');
+                const sp = g.sponsorId ? sponsors.find((x) => x.id === g.sponsorId) : null;
+                const icon = failed ? '❌' : done === rows.length ? '✅' : done > 0 ? '⏳' : '⚪';
+                return (
+                  <button key={g.n} onClick={() => setSheetSlot(g.n)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: `1px solid ${failed ? C.red : C.line}`, background: 'transparent', color: C.text, cursor: 'pointer' }}>
+                    <span style={{ fontSize: 18 }}>{icon}</span>
+                    <span style={{ fontWeight: 900, width: 48 }}>{hhmm(g.at)}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ fontWeight: 800 }}>{g.name}</span>
+                      <span style={{ color: g.n === 6 ? C.dim : sp ? C.dim : C.amber, fontSize: 13 }}> · {g.n === 6 ? 'όλοι οι χορηγοί' : sp ? sp.name : '⚠️ χωρίς χορηγό'}</span>
+                    </span>
+                    <span style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>{done}/{rows.length} ›</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {sheetSlot !== null && <GameSheet slot={sheetSlot} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
 
         {/* 3. Μετά */}
         <div style={{ ...card, borderColor: next && nextIn !== null && nextIn <= 0 ? C.amber : C.line }}>
