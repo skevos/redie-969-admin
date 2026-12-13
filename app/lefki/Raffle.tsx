@@ -11,7 +11,7 @@ const input: React.CSSProperties = { width: '100%', padding: '12px 14px', border
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.label || ''))?.value || '';
 
-export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[] };
+export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[]; sponsorId?: number | null; sponsorHasLink?: boolean };
 
 export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean> }) {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -67,7 +67,9 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
     const tail = digits.length >= 2 ? ` ···${digits.slice(-2)}` : '';
     const text = `🏆 Νικητής ${g.game}: ${first}${tail}${g.prize ? ` · κερδίζει ${g.prize}` : ''}${g.sponsor ? ` από ${g.sponsor}` : ''}! Κάνε screenshot και δείξ’ το στο μαγαζί.`;
     if (!(await ask(`Δείχνω σε ΟΛΟΥΣ στην εφαρμογή:\n\n${text}`))) return;
-    const { error } = await adminDb.from('settings').update({ announcement: text, announcement_active: true }).eq('id', 1);
+    // Πατώντας το φουσκαλάκι → σελίδα του χορηγού (μετράει και το κλικ)
+    const link = g.sponsorId && g.sponsorHasLink ? `${window.location.origin}/go/${g.sponsorId}` : null;
+    const { error } = await adminDb.from('settings').update({ announcement: text, announcement_active: true, announcement_url: link, announcement_url_active: !!link }).eq('id', 1);
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
     say('📢 Ο νικητής φαίνεται στην εφαρμογή');
   }

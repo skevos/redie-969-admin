@@ -164,7 +164,11 @@ export default function LefkiPage() {
     if (active && active.id !== p.id && !(await ask(`Τρέχει ήδη το «${active.question}». Να σταματήσει και να ξεκινήσει το νέο;`))) return;
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).neq('id', p.id);
     const countdown_end = minutes > 0 ? new Date(Date.now() + minutes * 60000).toISOString() : null;
-    const { error } = await adminDb.from('polls').update({ is_active: true, countdown_end, show_results: true }).eq('id', p.id);
+    // Αν η ψηφοφορία ανήκει σε παιχνίδι με χορηγό, μπαίνει ο χορηγός και το κουμπί του (όπως και στο αυτόματο)
+    const slotCue: any = cues.find((c: any) => c.kind === 'poll_start' && Number(c.payload?.poll_id) === p.id && c.sponsor_id);
+    const sp = slotCue ? sponsors.find((x) => x.id === slotCue.sponsor_id) : null;
+    const extra: any = sp ? { sponsor_name: sp.name, sponsor_url: sp.link_url ? `${window.location.origin}/go/${sp.id}` : null, sponsor_url_active: !!sp.link_url } : {};
+    const { error } = await adminDb.from('polls').update({ is_active: true, countdown_end, show_results: true, ...extra }).eq('id', p.id);
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
     say(`▶ Ξεκίνησε: «${p.question}»`);
     loadPolls();
@@ -277,7 +281,8 @@ export default function LefkiPage() {
   useEffect(() => { loadAnn(); }, [loadAnn]);
   async function saveAnn(on: boolean) {
     if (on && hasBlank(ann)) { say('Συμπλήρωσε πρώτα ό,τι είναι σε [αγκύλες]', true); return; }
-    const { error } = await adminDb.from('settings').update({ announcement: ann.trim(), announcement_active: on }).eq('id', 1);
+    // Γενική ανακοίνωση: χωρίς link χορηγού
+    const { error } = await adminDb.from('settings').update(on ? { announcement: ann.trim(), announcement_active: true, announcement_url_active: false } : { announcement_active: false }).eq('id', 1);
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
     setAnnOn(on);
     say(on ? '📢 Η ανακοίνωση φαίνεται στην εφαρμογή' : '📢 Η ανακοίνωση κρύφτηκε');
@@ -315,7 +320,7 @@ export default function LefkiPage() {
     if (!f) return null;
     const p = (f as any).payload || {};
     const sp = (f as any).sponsor_id ? sponsors.find((x) => x.id === (f as any).sponsor_id) : null;
-    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null, options: Array.isArray(p.options) ? p.options : [] };
+    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null, options: Array.isArray(p.options) ? p.options : [], sponsorId: sp?.id ?? null, sponsorHasLink: !!sp?.link_url };
   })();
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {

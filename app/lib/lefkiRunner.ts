@@ -112,7 +112,7 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const nowIso = new Date().toISOString();
       const { data: ins, error } = await db.from('presence_moments').insert({
         title, description, start_at: nowIso, end_at: new Date(Date.now() + minutes * 60000).toISOString(),
-        sponsor_name: sponsor?.name || null, max_claims, is_active: true,
+        sponsor_name: sponsor?.name || null, sponsor_url: goLink(origin, sponsor), sponsor_logo_url: sponsor?.logo_url || null, max_claims, is_active: true,
       }).select('id').single();
       if (error) throw new Error(error.message);
       return { result: `Έπεσε το δώρο «${title}» για ${minutes}′ (${max_claims} νικητές)`, metric: { ...metric, moment_id: ins?.id } };
@@ -210,7 +210,9 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const text = fillText(p.text, sponsor, all).trim();
       if (!text) throw new Error('Λείπει το κείμενο');
       if (hasBlank(text)) throw new Error('Έχει ακόμα [κενό] στο κείμενο. Συμπλήρωσέ το.');
-      const { error } = await db.from('settings').update({ announcement: text, announcement_active: true }).eq('id', 1);
+      // Το φουσκαλάκι της ανακοίνωσης πάει στο μαγαζί του χορηγού (αν έχει χορηγό), αλλιώς δεν έχει link
+      const link = goLink(origin, sponsor);
+      const { error } = await db.from('settings').update({ announcement: text, announcement_active: true, announcement_url: link, announcement_url_active: !!link }).eq('id', 1);
       if (error) throw new Error(error.message);
       return { result: 'Η ανακοίνωση φαίνεται', metric };
     }

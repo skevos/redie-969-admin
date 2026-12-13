@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     if (table === 'app_notifications' && op !== 'insert') return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
     if (table === 'settings' && op === 'update') {
       const keys = Object.keys(values || {});
-      if (!keys.length || keys.some((k) => !['announcement', 'announcement_active'].includes(k))) return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
+      if (!keys.length || keys.some((k) => !['announcement', 'announcement_active', 'announcement_url', 'announcement_url_active'].includes(k))) return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
     }
     if (table === 'settings' && op === 'insert') return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
     if (table === 'app_animations' && op === 'insert') return jsonError('Δεν επιτρέπεται στον χειριστή', 403);
