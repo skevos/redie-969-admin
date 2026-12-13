@@ -15,7 +15,8 @@ export async function POST(request: NextRequest) {
     }
   }
   try {
-    const { title, body, token, tokens, toAll } = await request.json();
+    const { title, body, token, tokens, toAll, dryRun } = await request.json();
+    // dryRun: η Google ελέγχει κάθε token χωρίς να φτάσει ειδοποίηση σε κανένα κινητό (δοκιμή ταχύτητας)
 
     const projectId = process.env.FIREBASE_PROJECT_ID;
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
       unique.push(t);
     }
 
+    const t0 = Date.now();
     // Send in parallel (limited concurrency) so 3,000+ tokens finish in a few seconds
     let firstError = '';
     const CONCURRENCY = 100; // 3.000+ κινητά σε λίγα δευτερόλεπτα
@@ -74,6 +76,7 @@ export async function POST(request: NextRequest) {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
+              validate_only: !!dryRun,
               message: {
                 token: t,
                 notification: { title, body },
@@ -141,12 +144,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.log(`[push] "${title}" sent=${results.filter(r => r.success).length} failed=${results.filter(r => !r.success).length} dead=${invalidTokens.length}${firstError ? ' firstError=' + firstError : ''}`);
+    const elapsedMs = Date.now() - t0;
+    console.log(`[push]${dryRun ? ' DRY-RUN' : ''} ${elapsedMs}ms "${title}" sent=${results.filter(r => r.success).length} failed=${results.filter(r => !r.success).length} dead=${invalidTokens.length}${firstError ? ' firstError=' + firstError : ''}`);
 
     return NextResponse.json({ 
       sent: results.filter(r => r.success).length,
       failed: results.filter(r => !r.success).length,
       total: results.length,
+      dryRun: !!dryRun,
+      elapsedMs,
       invalidTokens,
       firstError,
       results 
