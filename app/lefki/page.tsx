@@ -368,6 +368,9 @@ export default function LefkiPage() {
                   );
                 })}
               </div>
+              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το παιχνίδι «${active.question}»;\nΗ ανακοίνωση και το πρόγραμμα μένουν όπως είναι.`)) stopPoll(active); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+                ⏹ Σταμάτα μόνο το παιχνίδι
+              </button>
             </>
           )}
         </div>
