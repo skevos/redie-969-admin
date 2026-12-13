@@ -32,6 +32,13 @@ const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 16, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
 const hasBlank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
+// Βάζει όνομα/δώρο χορηγού στα [χορηγός] / [δώρο] / [χορηγοί] (ίδιο με τον server)
+const fillSp = (t: string, sp: { name: string; prize?: string | null } | null, all: { name: string }[]) => {
+  let x = String(t || '');
+  if (sp) { x = x.replace(/\[χορηγός\]/gi, sp.name); if (sp.prize) x = x.replace(/\[δώρο\]/gi, sp.prize); }
+  if (all.length) x = x.replace(/\[χορηγοί\]/gi, all.map((s) => s.name).join(', '));
+  return x;
+};
 // «Απόψε» αν είναι σήμερα, αλλιώς η μέρα (π.χ. «Παρ 18/12»)
 const dayLabelShort = (iso: string, now: number) => {
   const d = new Date(iso), n = new Date(now);
@@ -176,10 +183,22 @@ export default function LefkiPage() {
       setPushBusy(false); setPushConfirm(false);
     }
   }
-  function usePreset(p: Preset) { setPushTitle(p.title); setPushBody(p.body); setPushConfirm(false); }
+  // Ο χορηγός «της ώρας»: του παιχνιδιού που τρέχει, αλλιώς του επόμενου
+  function currentSponsor(): SponsorRow | null {
+    if (active?.sponsor_name) { const f = sponsors.find((x) => x.name === active.sponsor_name); if (f) return f; }
+    const sid = (nextGame as any)?.sponsor_id;
+    return sid ? sponsors.find((x) => x.id === sid) || null : null;
+  }
+  function usePreset(p: Preset) {
+    const sp = currentSponsor();
+    const t = fillSp(p.title, sp, sponsors), b = fillSp(p.body, sp, sponsors);
+    setPushTitle(t); setPushBody(b); setPushConfirm(false);
+    if (hasBlank(t + b)) say(sp ? 'Ο χορηγός δεν έχει δώρο: συμπλήρωσε ό,τι είναι σε [αγκύλες]' : 'Δεν έχει χορηγό το παιχνίδι: γράψε το μαγαζί στη θέση του [χορηγός]', true);
+  }
   function pushForPoll(p: Poll) {
-    setPushTitle(p.sponsor_name ? `🎮 Παιχνίδι από ${p.sponsor_name}!` : '🎮 Νέο παιχνίδι τώρα!');
-    setPushBody(`${p.question} Ψήφισε τώρα στην εφαρμογή του REDIE 969!`);
+    const sp = p.sponsor_name ? sponsors.find((x) => x.name === p.sponsor_name) : null;
+    setPushTitle(p.sponsor_name ? `🎮 Νέο παιχνίδι από ${p.sponsor_name}!` : '🎮 Νέο παιχνίδι τώρα!');
+    setPushBody(`${p.question} Ψήφισε τώρα στην εφαρμογή του REDIE 969${sp?.prize ? ` και κέρδισε ${sp.prize}` : ''}!`);
     document.getElementById('push')?.scrollIntoView({ behavior: 'smooth' });
   }
 
@@ -220,7 +239,7 @@ export default function LefkiPage() {
       const inSlot = cues.filter((c: any) => c.slot === n);
       if (!inSlot.length) continue;
       const g = inSlot.find((c) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
-      const base = String(g.payload?.text || g.label || '').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+      const base = String(g.payload?.game || g.payload?.text || g.label || '').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
       out.push({ n, at: g.at, name: base, sponsorId: (inSlot.find((c: any) => c.sponsor_id) as any)?.sponsor_id ?? null });
     }
     return out;
@@ -261,7 +280,7 @@ export default function LefkiPage() {
   const isGame = (c: Cue) => c.kind === 'poll_start' || /ΞΕΚΙΝΑ/i.test(c.label || '');
   const gameName = (c: Cue) => {
     if (c.kind === 'poll_start') { const q = polls.find((x) => x.id === Number(c.payload?.poll_id)); return q ? `${q.question}${q.sponsor_name ? ` · ${q.sponsor_name}` : ''}` : 'Παιχνίδι'; }
-    const base = String(c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
+    const base = String(c.payload?.game || c.payload?.text || c.label || 'Παιχνίδι').replace(/^▶\s*/, '').replace(/\s*\(.*\)\s*$/, '');
     const spn = (c as any).sponsor_name;
     return spn ? `${base} · από ${spn}` : base;
   };

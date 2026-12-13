@@ -56,7 +56,7 @@ export function needsFix(c: Cue) {
   return false;
 }
 
-const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '' };
+const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '', raw: {} as any };
 
 export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload }: {
   now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void;
@@ -90,7 +90,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
 
   async function save() {
     if (!edit) return;
-    const payload: any = {};
+    const payload: any = { ...(edit.raw || {}) }; // κρατάω ό,τι άλλο έχει η γραμμή (π.χ. όνομα παιχνιδιού)
     if (edit.kind === 'push') { payload.title = edit.title.trim(); payload.body = edit.body.trim(); }
     if (edit.kind === 'announce_on' || edit.kind === 'note') payload.text = edit.text.trim();
     if (edit.kind === 'poll_start') { payload.poll_id = Number(edit.poll_id) || null; payload.minutes = Number(edit.minutes) || 0; }
@@ -103,7 +103,7 @@ export default function Rundown({ now, polls, fx, say, cues, auto, owner, reload
   function openEdit(c?: Cue) {
     if (!c) { setEdit({ ...EMPTY }); return; }
     const p = (c as any).raw_payload || c.payload || {};
-    setEdit({ id: c.id, at: toLocalInput(c.at), kind: c.kind, label: c.label || '', title: p.title || '', body: p.body || '', text: p.text || '', poll_id: p.poll_id ? String(p.poll_id) : '', minutes: String(p.minutes ?? 5), anim_id: p.anim_id || '' });
+    setEdit({ id: c.id, at: toLocalInput(c.at), kind: c.kind, label: c.label || '', title: p.title || '', body: p.body || '', text: p.text || '', poll_id: p.poll_id ? String(p.poll_id) : '', minutes: String(p.minutes ?? 5), anim_id: p.anim_id || '', raw: p });
   }
 
   const pending = cues.filter((c) => c.status === 'pending' || c.status === 'failed');

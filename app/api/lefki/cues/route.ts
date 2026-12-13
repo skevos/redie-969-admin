@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     return { ...c, payload: p, raw_payload: c.payload, sponsor_name: sp?.name || null };
   });
   const isEditor = s.role === 'owner' || s.role === 'admin';
-  return NextResponse.json({ cues: shown, presets: presets || [], sponsors: isEditor ? all : all.map((x) => ({ id: x.id, name: x.name })), auto: !!cfg?.auto_enabled, autoBy: cfg?.updated_by || null, role: s.role, name: s.name });
+  return NextResponse.json({ cues: shown, presets: presets || [], sponsors: isEditor ? all : all.map((x) => ({ id: x.id, name: x.name, prize: x.prize })), auto: !!cfg?.auto_enabled, autoBy: cfg?.updated_by || null, role: s.role, name: s.name });
 }
 
 export async function POST(req: NextRequest) {
