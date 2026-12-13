@@ -336,6 +336,35 @@ export default function LefkiPage() {
     setNextBusy(false); loadCues(); loadPolls(); loadAnn();
   }
 
+  // 🏷 Τι είδους παιχνίδι είναι (για να ξεχωρίζουν)
+  const gameType = (c: any) => {
+    const mode = c?.payload?.mode;
+    if (c?.kind === 'poll_start') return { icon: '🗳', label: 'ΨΗΦΟΦΟΡΙΑ', how: 'ψηφίζουν μέσα στην εφαρμογή', color: '#3b82f6' };
+    if (c?.kind === 'moment_start') return { icon: '🎁', label: 'ΠΕΦΤΕΙ ΔΩΡΟ', how: `οι πρώτοι ${c.payload?.max_claims || ''} κερδίζουν σε ${c.payload?.minutes || 3}′`, color: '#f59e0b' };
+    if (c?.kind === 'form_open') {
+      const how = mode === 'quiz' ? 'διαλέγουν απάντηση → κλήρωση στους σωστούς' : mode === 'word' ? 'γράφουν τη λέξη → κλήρωση στους σωστούς' : mode === 'number' ? 'γράφουν αριθμό → κερδίζει ο πιο κοντινός' : 'γράφουν όνομα → κλήρωση';
+      return { icon: '📝', label: mode === 'quiz' ? 'ΚΟΥΙΖ (ΦΟΡΜΑ)' : 'ΦΟΡΜΑ + ΚΛΗΡΩΣΗ', how, color: '#a855f7' };
+    }
+    return { icon: '🎮', label: 'ΠΑΙΧΝΙΔΙ', how: '', color: C.dim };
+  };
+  const slotGames = useMemo(() => {
+    const out: { n: number; cue: any }[] = [];
+    for (let n = 1; n <= 6; n++) {
+      const c = cues.find((x: any) => x.slot === n && ['poll_start', 'form_open', 'moment_start'].includes(x.kind));
+      if (c) out.push({ n, cue: c });
+    }
+    return out;
+  }, [cues]);
+  const slotPollIds = new Set(slotGames.filter((g) => g.cue.kind === 'poll_start').map((g) => Number(g.cue.payload?.poll_id)));
+  async function startSlotGame(c: any) {
+    const t = gameType(c);
+    if (c.status === 'done' && !editor) { say('Αυτό το παιχνίδι έχει ήδη παιχτεί.', true); return; }
+    if (!(await ask(`Ξεκινάω τώρα:\n\n${t.icon} ${t.label}\n${c.payload?.game || ''}${c.sponsor_name ? ` · από ${c.sponsor_name}` : ''}`))) return;
+    const { ok, j } = await postCue({ action: 'run', id: c.id, again: c.status !== 'pending' });
+    say(ok ? `✅ ${j.result}` : `❌ ${j.result || j.error || 'Δεν έγινε'}`, !ok);
+    loadCues(); loadPolls(); loadAnn();
+  }
+
   const [manualOpen, setManualOpen] = useState(false);
   useEffect(() => { if (editor) setManualOpen(true); }, [editor]);
 
@@ -607,13 +636,35 @@ export default function LefkiPage() {
                 ))}
                 <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
               </div>
-              {ready.length === 0 && <div style={{ color: C.dim }}>Δεν υπάρχουν έτοιμα παιχνίδια.</div>}
+              <div style={{ color: C.dim, fontSize: 12, marginTop: -6, marginBottom: 10 }}>Η διάρκεια ισχύει για τις 🗳 ψηφοφορίες. Οι 📝 φόρμες και το 🎁 δώρο έχουν τον δικό τους χρόνο.</div>
+              {slotGames.length > 0 && (
+                <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+                  {slotGames.map(({ n, cue: c }) => {
+                    const t = gameType(c);
+                    return (
+                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}`, borderLeft: `5px solid ${t.color}` }}>
+                        <button onClick={() => startSlotGame(c)} style={btn(c.status === 'done' ? '#33405e' : C.green, { padding: '10px 14px' })}>{c.status === 'done' ? '✓' : '▶'}</button>
+                        <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setSheetSlot(n)}>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: t.color, borderRadius: 999, padding: '2px 8px' }}>{t.icon} {t.label}</span>
+                            <span style={{ color: C.dim, fontSize: 12, fontWeight: 800 }}>{hhmm(c.at)}</span>
+                          </div>
+                          <div style={{ fontWeight: 800, marginTop: 2 }}>{c.payload?.game || 'Παιχνίδι'}{c.sponsor_name ? <span style={{ color: C.dim, fontWeight: 600 }}> · από {c.sponsor_name}</span> : null}</div>
+                          <div style={{ color: C.dim, fontSize: 12 }}>{t.how}{c.status === 'done' ? ' · ✅ παίχτηκε' : ''}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {ready.filter((p) => !slotPollIds.has(p.id)).length > 0 && <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, margin: '4px 0 6px' }}>ΑΛΛΕΣ ΨΗΦΟΦΟΡΙΕΣ</div>}
               <div style={{ display: 'grid', gap: 8 }}>
-                {ready.map((p) => (
+                {ready.filter((p) => !slotPollIds.has(p.id)).map((p) => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}` }}>
                     <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.question}</div>
+                      <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: '#3b82f6', borderRadius: 999, padding: '2px 8px' }}>🗳 ΨΗΦΟΦΟΡΙΑ</span>
+                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{p.question}</div>
                       <div style={{ color: C.dim, fontSize: 12 }}>{optionsOf(p).map((o) => o.t).join(' · ')}{p.sponsor_name ? ` — ${p.sponsor_name}` : ''}</div>
                     </div>
                   </div>
