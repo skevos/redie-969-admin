@@ -13,7 +13,7 @@ const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.l
 
 export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[] };
 
-export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad?: boolean) => void }) {
+export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean> }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [target, setTarget] = useState('');
   const [winner, setWinner] = useState<Entry | null>(null);
@@ -37,6 +37,18 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
     if (g.mode === 'word' || g.mode === 'quiz') { const t = norm(target); return t ? uniq.filter((e) => norm(pick(e, ansRe)) === t) : []; }
     return uniq;
   }, [uniq, target, g.mode]);
+
+  // 📢 Ο νικητής σε όλους, μέσα στην εφαρμογή: μικρό όνομα + 2 τελευταία ψηφία τηλεφώνου (για screenshot)
+  async function announceWinner(w: Entry) {
+    const first = (pick(w, /όνομα/i) || '').trim().split(/\s+/)[0] || 'Νικητής';
+    const digits = (pick(w, /τηλ/i) || '').replace(/\D/g, '');
+    const tail = digits.length >= 2 ? ` ···${digits.slice(-2)}` : '';
+    const text = `🏆 Νικητής ${g.game}: ${first}${tail}${g.prize ? ` · κερδίζει ${g.prize}` : ''}${g.sponsor ? ` από ${g.sponsor}` : ''}! Κάνε screenshot και δείξ’ το στο μαγαζί.`;
+    if (!(await ask(`Δείχνω σε ΟΛΟΥΣ στην εφαρμογή:\n\n${text}`))) return;
+    const { error } = await adminDb.from('settings').update({ announcement: text, announcement_active: true }).eq('id', 1);
+    if (error) { say('Σφάλμα: ' + error.message, true); return; }
+    say('📢 Ο νικητής φαίνεται στην εφαρμογή');
+  }
 
   function draw() {
     if (g.mode === 'number') {
@@ -80,6 +92,7 @@ export default function Raffle({ g, say }: { g: RaffleGame; say: (m: string, bad
           <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 1 }}>📞 {pick(winner, /τηλ/i) || '—'}</div>
           {g.mode !== 'raffle' && <div style={{ color: C.dim, marginTop: 4 }}>Απάντηση: {pick(winner, g.mode === 'number' ? /αριθμ/i : ansRe)}</div>}
           <div style={{ color: C.dim, fontSize: 12, marginTop: 6 }}>Στον αέρα πες μόνο το όνομα. Το τηλέφωνο είναι για να τον πάρουμε.</div>
+          <button onClick={() => announceWinner(winner)} style={btn(C.blue, { width: '100%', marginTop: 12, fontSize: 16 })}>📢 Δείξε τον νικητή στην εφαρμογή</button>
         </div>
       )}
     </div>

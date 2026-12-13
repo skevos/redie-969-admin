@@ -414,7 +414,7 @@ export default function LefkiPage() {
         </div>
 
         {/* 🎟 Κλήρωση */}
-        {raffle && raffle.formId > 0 && <Raffle key={raffle.formId + raffle.openedAt} g={raffle} say={say} />}
+        {raffle && raffle.formId > 0 && <Raffle key={raffle.formId + raffle.openedAt} g={raffle} say={say} ask={ask} />}
 
         {/* 2β. Επόμενο παιχνίδι */}
         <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderColor: nextGameIn !== null && nextGameIn <= 15 * 60 ? C.amber : C.line }}>
