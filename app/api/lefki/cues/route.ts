@@ -68,6 +68,17 @@ export async function POST(req: NextRequest) {
   }
 
   // ⏸ Παύση: όλοι μπορούν να ΚΛΕΙΣΟΥΝ το αυτόματο (να το ανοίξει ξανά μόνο ο owner)
+  // 🏁 Κυνήγι θησαυρού: «Βρέθηκε!» → τα υπόλοιπα στοιχεία δεν θα βγουν (επιτρέπεται και στον χειριστή)
+  if (b?.action === 'hunt_found') {
+    const slot = Number(b.slot);
+    if (!slot) return jsonError('Bad slot', 400);
+    const { data: rows } = await db.from('lefki_cues').select('id, label, payload, status').eq('slot', slot);
+    if (!(rows || []).some((r: any) => r.payload?.hunt)) return jsonError('Δεν είναι κυνήγι θησαυρού', 400);
+    const skip = (rows || []).filter((r: any) => r.status === 'pending' && r.payload?.hunt && !r.payload?.hunt_keep).map((r: any) => r.id);
+    if (skip.length) await db.from('lefki_cues').update({ status: 'skipped', result: `🏁 Βρέθηκε (${s.name || s.role})`, done_at: new Date().toISOString() }).in('id', skip);
+    return NextResponse.json({ ok: true, skipped: skip.length });
+  }
+
   if (b?.action === 'pause') {
     const { error } = await db.from('lefki_config').upsert({ id: 1, auto_enabled: false, updated_at: new Date().toISOString(), updated_by: (s.name || s.role) + ' (παύση)' });
     if (error) return jsonError(error.message, 500);

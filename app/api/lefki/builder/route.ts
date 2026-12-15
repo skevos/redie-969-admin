@@ -11,8 +11,8 @@ export const maxDuration = 60;
 // POST {action:'create', game}  → χορηγός + φόρμα/ψηφοφορία + όλες οι γραμμές του προγράμματος, μαζί
 // POST {action:'delete', slot}  → σβήνει ένα παιχνίδι που δεν έχει ξεκινήσει (γραμμές + φόρμα/ψηφοφορία του)
 
-type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment';
-const MODES: Mode[] = ['quiz', 'word', 'number', 'raffle', 'poll', 'moment'];
+type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment' | 'hunt';
+const MODES: Mode[] = ['quiz', 'word', 'number', 'raffle', 'poll', 'moment', 'hunt'];
 const GAME_KINDS = ['form_open', 'poll_start', 'moment_start'];
 const PERSON_FIELDS = [
   { id: 'n', type: 'text', label: 'Όνομα', required: true, placeholder: 'Το όνομά σου' },
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     const { data: rows } = await db.from('lefki_cues').select('id, kind, status, payload').eq('slot', slot);
     if (!rows?.length) return jsonError('Δεν βρέθηκε το παιχνίδι', 404);
     if (rows.some((r: any) => r.status !== 'pending')) return jsonError('Το παιχνίδι έχει ήδη ξεκινήσει: σβήσ’ το από το πρόγραμμα γραμμή-γραμμή ή κάνε ↺ πρώτα', 409);
-    const start: any = rows.find((r: any) => GAME_KINDS.includes(r.kind));
+    const start: any = rows.find((r: any) => GAME_KINDS.includes(r.kind) || r.payload?.hunt_start);
     await db.from('lefki_cues').delete().eq('slot', slot);
     if (start?.payload?.builder) {
       if (start.kind === 'form_open' && start.payload.form_id) await db.from('app_forms').delete().eq('id', Number(start.payload.form_id)).eq('is_active', false);
@@ -73,6 +73,16 @@ export async function POST(req: NextRequest) {
   if (mode === 'word' && !answer) return jsonError('Γράψε τη μυστική λέξη', 400);
   if (mode === 'number' && (!question || !answer || isNaN(Number(answer.replace(',', '.'))))) return jsonError('Γράψε την ερώτηση και τον σωστό αριθμό', 400);
   const winners = Math.max(1, Math.min(500, Number(g.winners) || 10));
+  const clues: string[] = (Array.isArray(g.clues) ? g.clues : []).map(t).filter(Boolean).slice(0, 8);
+  const every = Math.max(3, Math.min(60, Number(g.every) || 10));
+  const place = t(g.place);
+  const claimHow = t(g.claimHow);
+  if (mode === 'hunt') {
+    if (!clues.length) return jsonError('Γράψε τουλάχιστον ένα στοιχείο', 400);
+    if (!place) return jsonError('Γράψε σε ποιο μαγαζί κρύβεται (το βλέπεις μόνο εσύ)', 400);
+    if (!claimHow) return jsonError('Γράψε τι κάνει όποιος το βρει', 400);
+    if ([...clues, place, claimHow].some((x) => /\[(?!χορηγός\]|δώρο\])[^\]]+\]/i.test(x))) return jsonError('Κάποιο κείμενο έχει ακόμα [κενό]. Συμπλήρωσέ το.', 400);
+  }
 
   // Χορηγός: υπάρχων ή καινούριος
   let sponsorId: number | null = Number(g.sponsor_id) || null;
@@ -95,7 +105,7 @@ export async function POST(req: NextRequest) {
   // Δεν αφήνουμε δύο παιχνίδια να πέσουν το ένα πάνω στο άλλο (η εφαρμογή δείχνει ένα τη φορά)
   const endIso = addMin(startIso, minutes);
   const { data: all } = await db.from('lefki_cues').select('slot, kind, at, payload').in('kind', GAME_KINDS);
-  for (const c of all || []) {
+  for (const c of mode === 'hunt' ? [] : all || []) {
     const cs = new Date(c.at).getTime();
     const ce = cs + (Number(c.payload?.minutes) || 10) * 60000;
     const s0 = new Date(startIso).getTime() - 2 * 60000;
@@ -106,6 +116,38 @@ export async function POST(req: NextRequest) {
   // Νέος αριθμός παιχνιδιού
   const { data: mx } = await db.from('lefki_cues').select('slot').not('slot', 'is', null).order('slot', { ascending: false }).limit(1).maybeSingle();
   const slot = Math.max(6, Number(mx?.slot) || 0) + 1;
+
+  // 🔍 Κυνήγι θησαυρού: στοιχεία στον αέρα / φουσκαλάκι / push, το βρίσκουν στα μαγαζιά
+  if (mode === 'hunt') {
+    const { data: spRow } = await db.from('lefki_sponsors').select('name, prize').eq('id', sponsorId!).maybeSingle();
+    const hidden = !!spRow?.name && place.toLowerCase().includes(String(spRow.name).toLowerCase());
+    const giver = hidden ? '' : ' από [χορηγός]';
+    // Αν το μαγαζί που το κρύβει είναι ο χορηγός, δεν λέμε το όνομά του πριν βρεθεί: το δώρο μπαίνει ως κείμενο
+    const D = hidden ? String(spRow?.prize || 'δώρο') : '[δώρο]';
+    const { data: gen } = await db.from('lefki_cues').select('payload').eq('kind', 'announce_on').is('slot', null).order('at', { ascending: true }).limit(1).maybeSingle();
+    const generalText = t((gen as any)?.payload?.text);
+    const total = every * clues.length + every;
+    const hrows: any[] = [];
+    const hadd = (at: string, kind: string, label: string, payload: any, withSponsor = true) => hrows.push({ at, kind, label: `${name}: ${label}`, payload: { ...payload, hunt: true }, status: 'pending', slot, sponsor_id: withSponsor && !hidden ? sponsorId : null, metric: {} });
+    const pushEach = g.ch?.pushEach === true;
+    if (ch.pre) hadd(addMin(startIso, -5), 'note', 'προαναγγελία', { game: name, text: `🎙️ Πες στον αέρα: «Σε 5 λεπτά ξεκινάει το ${name}! Ετοιμαστείτε να ψάξετε στα μαγαζιά της Καλύμνου. Δώρο: ${D}${giver}!»` });
+    hadd(startIso, 'note', 'ΞΕΚΙΝΑ', { game: name, hunt_start: true, clues: clues.length, minutes: total, text: `🎙️ Πες στον αέρα: «Ξεκινάει το ${name}! Σε ένα μαγαζί της Καλύμνου κρύβεται το Golden Sticker. Κάθε ${every} λεπτά λέμε ένα στοιχείο. ${claimHow} Δώρο: ${D}${giver}!»` });
+    if (ch.push) hadd(startIso, 'push', 'ειδοποίηση', { title: t(g.pushTitle) || `🔍 ${name}!`, body: t(g.pushBody) || `Το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου! Άκου τα στοιχεία στον REDIE 969 και τρέξε να το βρεις. Δώρο: ${D}${giver}!` });
+    if (ch.bubble) hadd(startIso, 'announce_on', 'φουσκαλάκι', { text: `🔍 ${name}: το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου! Τα στοιχεία στον αέρα.` }, false);
+    clues.forEach((c, i) => {
+      const at = addMin(startIso, every * (i + 1));
+      hadd(at, 'note', `στοιχείο ${i + 1}`, { text: `🎙️ Πες στον αέρα: «${name}, στοιχείο ${i + 1}: ${c}»` });
+      if (ch.bubble) hadd(at, 'announce_on', `φουσκαλάκι στοιχείο ${i + 1}`, { text: `🔍 Στοιχείο ${i + 1}: ${c}` }, false);
+      if (ch.push && pushEach) hadd(at, 'push', `ειδοποίηση στοιχείο ${i + 1}`, { title: `🔍 Στοιχείο ${i + 1}!`, body: c });
+    });
+    const endAt = addMin(startIso, total);
+    hadd(endAt, 'note', 'αποκάλυψη', { text: `🎙️ Αν ΔΕΝ βρέθηκε ακόμα, πες στον αέρα: «Το Golden Sticker ήταν στο ${place}! Τρέξτε, όποιος το πάρει πρώτος κερδίζει ${D}!» (το βλέπεις μόνο εσύ)` });
+    if (ch.bubble) hrows.push({ at: addMin(endAt, 10), kind: generalText ? 'announce_on' : 'announce_off', label: `${name}: πίσω η γενική ανακοίνωση`, payload: generalText ? { text: generalText, hunt: true, hunt_keep: true } : { hunt: true, hunt_keep: true }, status: 'pending', slot, sponsor_id: null, metric: {} });
+    if (hidden) hrows.push({ at: addMin(endAt, 1), kind: 'note', label: `${name}: ευχαριστούμε`, payload: { hunt: true, hunt_keep: true, text: `🏆 Πες στον αέρα: «Το Golden Sticker ήταν στο [χορηγός]! Ευχαριστούμε τον [χορηγός] για το δώρο!»` }, status: 'pending', slot, sponsor_id: sponsorId, metric: {} });
+    const { error } = await db.from('lefki_cues').insert(hrows);
+    if (error) return jsonError(error.message, 500);
+    return NextResponse.json({ ok: true, slot, sponsor_id: sponsorId, cues: hrows.length });
+  }
 
   // Φόρμα ή ψηφοφορία του παιχνιδιού
   let formId: number | null = null;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Sp = { id: number; name: string; prize: string | null; link_url: string | null; chat_text?: string | null; air_line?: string | null; logo_url?: string | null };
 type Cue = { id: number; at: string; kind: string; label: string | null; payload: any; raw_payload?: any; status: string; slot: number | null; sponsor_id: number | null; sponsor_name?: string | null };
-type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment';
+type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment' | 'hunt';
 
 const C = { bg: '#f8fafc', card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#16a34a', amber: '#f59e0b', blue: '#3b82f6', purple: '#a855f7' };
 const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 16, boxSizing: 'border-box', minWidth: 0 };
@@ -21,6 +21,7 @@ const MODES: { m: Mode; icon: string; label: string; how: string; name: string; 
   { m: 'raffle', icon: '🎟', label: 'Κλήρωση', how: 'δηλώνουν όνομα & τηλέφωνο → κλήρωση', name: 'Κλήρωση', color: C.purple },
   { m: 'poll', icon: '🗳', label: 'Ψηφοφορία', how: 'ψηφίζουν (π.χ. ποιο τραγούδι θα παίξει)', name: 'Διάλεξε το τραγούδι', color: C.blue },
   { m: 'moment', icon: '🎁', label: 'Πέφτει δώρο', how: 'οι πρώτοι Χ που πατάνε κερδίζουν', name: 'Πέφτει δώρο', color: C.amber },
+  { m: 'hunt', icon: '🔍', label: 'Κυνήγι θησαυρού', how: 'στοιχεία στον αέρα → ψάχνουν το Golden Sticker στα μαγαζιά', name: 'Κυνήγι θησαυρού: Golden Sticker', color: '#ca8a04' },
 ];
 
 export default function Builder() {
@@ -44,6 +45,11 @@ export default function Builder() {
   const [opts, setOpts] = useState(['', '', '', '']);
   const [answer, setAnswer] = useState('');
   const [winners, setWinners] = useState(10);
+  const [clues, setClues] = useState(['', '', '']);
+  const [every, setEvery] = useState(10);
+  const [place, setPlace] = useState('');
+  const [claimHow, setClaimHow] = useState('Όποιος το βρει, πάρει τηλέφωνο στο studio του REDIE 969!');
+  const [pushEach, setPushEach] = useState(false);
   const [ch, setCh] = useState({ pre: true, push: true, air: true, chat: true, bubble: true });
   const [pushTitle, setPushTitle] = useState('');
   const [pushBody, setPushBody] = useState('');
@@ -100,6 +106,7 @@ export default function Builder() {
     setMode(m);
     if (!name.trim() || name === old.name) setName(MODES.find((x) => x.m === m)!.name);
     if (m === 'poll' || m === 'moment') setMinutes(m === 'moment' ? 3 : 5);
+    if (m === 'hunt') setCh((c) => ({ ...c, chat: false }));
     setAnswer('');
   }
 
@@ -109,7 +116,7 @@ export default function Builder() {
     const bySlot = new Map<number, Cue[]>();
     for (const c of cues) if (c.slot) bySlot.set(c.slot, [...(bySlot.get(c.slot) || []), c]);
     for (const [slot, rows] of bySlot) {
-      const g = rows.find((c) => ['form_open', 'poll_start', 'moment_start'].includes(c.kind));
+      const g = rows.find((c) => ['form_open', 'poll_start', 'moment_start'].includes(c.kind) || (c.kind === 'note' && c.payload?.hunt_start));
       if (g) out.push({ slot, at: g.at, cue: g, rows });
     }
     return out.sort((a, b) => +new Date(a.at) - +new Date(b.at));
@@ -120,26 +127,39 @@ export default function Builder() {
   const startMs = (() => { const [h, m] = time.split(':').map(Number); return isNaN(h) ? NaN : new Date(`2026-12-18T${String(h).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}:00+02:00`).getTime(); })();
   const at = (min: number) => isNaN(startMs) ? '--:--' : hhmm(new Date(startMs + min * 60000).toISOString());
   const clash = games.find((g) => {
-    if (isNaN(startMs)) return false;
+    if (isNaN(startMs) || mode === 'hunt' || g.cue.payload?.hunt_start) return false;
     const cs = new Date(g.at).getTime(); const ce = cs + (Number(g.cue.raw_payload?.minutes ?? g.cue.payload?.minutes) || 10) * 60000;
     return cs < startMs + (minutes + 2) * 60000 && ce > startMs - 2 * 60000;
   });
   const preview: { t: string; icon: string; what: string }[] = [];
-  if (ch.pre) preview.push({ t: at(-5), icon: '🎙️', what: `Ηχεία: «Σε 5 λεπτά ${name} από ${spName}!»` });
-  if (ch.push) preview.push({ t: at(0), icon: '🔔', what: `Push σε όλα τα κινητά: «${fill(pushTitle || '🎮 Νέο παιχνίδι από [χορηγός]!')}»` });
-  preview.push({ t: at(0), icon: M.icon, what: mode === 'moment' ? `Πέφτει το δώρο στην οθόνη: «Δώρο από ${spName}», ${winners} νικητές` : mode === 'poll' ? `Η ψηφοφορία στην εφαρμογή με «Sponsored by ${spName}»${spLink ? ' + κουμπί προς το μαγαζί' : ''}` : `Το παιχνίδι στην εφαρμογή: «${name} · από ${spName}», «Κερδίζεις ${spPrize}»` });
-  if (ch.air) preview.push({ t: at(0), icon: '🎙️', what: `Ηχεία: ο παρουσιαστής λέει «${name} από ${spName}…»${mode === 'word' && answer ? ` και τη λέξη «${answer}»` : ''}` });
-  if (ch.chat) preview.push({ t: at(0), icon: '💬', what: `Chat: μήνυμα χορηγού πάνω-πάνω${spLink ? ' με κουμπί προς το μαγαζί' : ''}` });
-  if (ch.bubble) preview.push({ t: at(0), icon: '📢', what: `Φουσκαλάκι: «${fill(bubbleText || `🎮 Τώρα: ${name} από [χορηγός]! Πάτα εδώ να δεις το μαγαζί.`)}»${spLink ? ' → πάει στο μαγαζί' : ''}` });
-  if (['quiz', 'word', 'number', 'raffle'].includes(mode)) preview.push({ t: at(minutes), icon: '🔒', what: 'Κλείνει το παιχνίδι στην εφαρμογή' });
-  preview.push({ t: at(minutes + 1), icon: '🏆', what: mode === 'moment' ? 'Ηχεία: «οι νικητές δείχνουν τον κωδικό στο μαγαζί»' : mode === 'poll' ? 'Ηχεία: ποιο κέρδισε + «Ευχαριστούμε τον χορηγό»' : `Κλήρωση νικητή${['quiz', 'word', 'number'].includes(mode) && answer ? ` (σωστό: ${answer})` : ''} + «Ευχαριστούμε τον χορηγό»` });
-  if (ch.bubble) preview.push({ t: at(minutes + 3), icon: '📢', what: 'Φουσκαλάκι: πίσω η γενική ανακοίνωση της βραδιάς' });
-  if (ch.chat) preview.push({ t: at(minutes + 3), icon: '💬', what: 'Chat: τέλος μηνύματος χορηγού' });
+  const cl = clues.map((c) => c.trim()).filter(Boolean);
+  if (mode === 'hunt') {
+    if (ch.pre) preview.push({ t: at(-5), icon: '🎙️', what: `Ηχεία: «Σε 5 λεπτά ξεκινάει το ${name}!»` });
+    preview.push({ t: at(0), icon: '🔍', what: `Ηχεία: «Ξεκινάει! Σε ένα μαγαζί κρύβεται το Golden Sticker… ${claimHow}»` });
+    if (ch.push) preview.push({ t: at(0), icon: '🔔', what: `Push σε όλα τα κινητά: «🔍 ${name}!»` });
+    if (ch.bubble) preview.push({ t: at(0), icon: '📢', what: 'Φουσκαλάκι: «το Golden Sticker κρύβεται σε μαγαζί…»' });
+    cl.forEach((c, i) => preview.push({ t: at(every * (i + 1)), icon: '🧩', what: `Στοιχείο ${i + 1} στον αέρα${ch.bubble ? ' + φουσκαλάκι' : ''}${ch.push && pushEach ? ' + push' : ''}: «${c}»` }));
+    preview.push({ t: at(every * (cl.length + 1)), icon: '🏁', what: `Αν δεν βρέθηκε: ο χειριστής λέει ότι ήταν στο «${place || '…'}» (το βλέπει μόνο αυτός)` });
+    if (ch.bubble) preview.push({ t: at(every * (cl.length + 1) + 10), icon: '📢', what: 'Φουσκαλάκι: πίσω η γενική ανακοίνωση' });
+    preview.push({ t: '—', icon: '🏆', what: 'Μόλις βρεθεί, ο χειριστής πατάει «🏁 Βρέθηκε!» στην αναφορά του παιχνιδιού και τα υπόλοιπα στοιχεία σταματάνε.' });
+  } else {
+    if (ch.pre) preview.push({ t: at(-5), icon: '🎙️', what: `Ηχεία: «Σε 5 λεπτά ${name} από ${spName}!»` });
+    if (ch.push) preview.push({ t: at(0), icon: '🔔', what: `Push σε όλα τα κινητά: «${fill(pushTitle || '🎮 Νέο παιχνίδι από [χορηγός]!')}»` });
+    preview.push({ t: at(0), icon: M.icon, what: mode === 'moment' ? `Πέφτει το δώρο στην οθόνη: «Δώρο από ${spName}», ${winners} νικητές` : mode === 'poll' ? `Η ψηφοφορία στην εφαρμογή με «Sponsored by ${spName}»${spLink ? ' + κουμπί προς το μαγαζί' : ''}` : `Το παιχνίδι στην εφαρμογή: «${name} · από ${spName}», «Κερδίζεις ${spPrize}»` });
+    if (ch.air) preview.push({ t: at(0), icon: '🎙️', what: `Ηχεία: ο παρουσιαστής λέει «${name} από ${spName}…»${mode === 'word' && answer ? ` και τη λέξη «${answer}»` : ''}` });
+    if (ch.chat) preview.push({ t: at(0), icon: '💬', what: `Chat: μήνυμα χορηγού πάνω-πάνω${spLink ? ' με κουμπί προς το μαγαζί' : ''}` });
+    if (ch.bubble) preview.push({ t: at(0), icon: '📢', what: `Φουσκαλάκι: «${fill(bubbleText || `🎮 Τώρα: ${name} από [χορηγός]! Πάτα εδώ να δεις το μαγαζί.`)}»${spLink ? ' → πάει στο μαγαζί' : ''}` });
+    if (['quiz', 'word', 'number', 'raffle'].includes(mode)) preview.push({ t: at(minutes), icon: '🔒', what: 'Κλείνει το παιχνίδι στην εφαρμογή' });
+    preview.push({ t: at(minutes + 1), icon: '🏆', what: mode === 'moment' ? 'Ηχεία: «οι νικητές δείχνουν τον κωδικό στο μαγαζί»' : mode === 'poll' ? 'Ηχεία: ποιο κέρδισε + «Ευχαριστούμε τον χορηγό»' : `Κλήρωση νικητή${['quiz', 'word', 'number'].includes(mode) && answer ? ` (σωστό: ${answer})` : ''} + «Ευχαριστούμε τον χορηγό»` });
+    if (ch.bubble) preview.push({ t: at(minutes + 3), icon: '📢', what: 'Φουσκαλάκι: πίσω η γενική ανακοίνωση της βραδιάς' });
+    if (ch.chat) preview.push({ t: at(minutes + 3), icon: '💬', what: 'Chat: τέλος μηνύματος χορηγού' });
+  }
 
   async function create() {
     setMsg(null);
     const options = opts.map((o) => o.trim()).filter(Boolean);
-    const game: any = { mode, name: name.trim(), time, minutes, question: question.trim(), options, answer: answer.trim(), winners, ch, pushTitle: pushTitle.trim(), pushBody: pushBody.trim(), bubbleText: bubbleText.trim(), winnerText: winnerText.trim() };
+    const game: any = { mode, name: name.trim(), time, minutes, question: question.trim(), options, answer: answer.trim(), winners, ch, pushTitle: pushTitle.trim(), pushBody: pushBody.trim(), bubbleText: bubbleText.trim(), winnerText: winnerText.trim(), clues: clues.map((c) => c.trim()).filter(Boolean), every, place: place.trim(), claimHow: claimHow.trim() };
+    if (mode === 'hunt') game.ch = { ...ch, pushEach };
     setBusy(true);
     try {
       if (spId === 'new') game.sponsor = sp;
@@ -227,12 +247,12 @@ export default function Builder() {
                 <span style={lab}>ΩΡΑ (Παρασκευή 18/12)</span>
                 <input type="time" style={input} value={time} onChange={(e) => setTime(e.target.value)} />
               </div>
-              <div>
+              {mode !== 'hunt' && <div>
                 <span style={lab}>ΔΙΑΡΚΕΙΑ</span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {[2, 3, 5, 10, 15].map((m) => <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', minutes === m ? 'white' : '#374151', { padding: '8px 10px' })}>{m}′</button>)}
                 </div>
-              </div>
+              </div>}
             </div>
             {clash && <div style={{ marginTop: 8, color: '#92400e', background: '#fffbeb', borderRadius: 10, padding: 8, fontSize: 13, fontWeight: 700 }}>⚠️ Πέφτει πάνω στο «{clash.cue.payload?.game}» στις {hhmm(clash.at)}. Διάλεξε άλλη ώρα.</div>}
 
@@ -257,6 +277,24 @@ export default function Builder() {
             )}
             {mode === 'word' && (<><span style={lab}>Η ΜΥΣΤΙΚΗ ΛΕΞΗ (τη λέει ο παρουσιαστής)</span><input style={input} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="π.χ. σφουγγάρι" /></>)}
             {mode === 'number' && (<><span style={lab}>Ο ΣΩΣΤΟΣ ΑΡΙΘΜΟΣ</span><input style={input} inputMode="decimal" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="π.χ. 128" /></>)}
+            {mode === 'hunt' && (
+              <>
+                <span style={lab}>🔒 ΣΕ ΠΟΙΟ ΜΑΓΑΖΙ ΚΡΥΒΕΤΑΙ (το βλέπεις μόνο εσύ και ο χειριστής)</span>
+                <input style={input} value={place} onChange={(e) => setPlace(e.target.value)} placeholder="π.χ. Κάβα Αιγαίον, στο ψυγείο δίπλα στο ταμείο" />
+                <span style={lab}>🧩 ΣΤΟΙΧΕΙΑ (λέγονται ένα-ένα στον αέρα, από το πιο δύσκολο στο πιο εύκολο)</span>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {clues.map((c, i) => <input key={i} style={input} value={c} onChange={(e) => { const n = [...clues]; n[i] = e.target.value; setClues(n); }} placeholder={`Στοιχείο ${i + 1}${i === 0 ? ' (π.χ. Είναι κοντά στη θάλασσα)' : ''}`} />)}
+                </div>
+                {clues.length < 8 && <button onClick={() => setClues([...clues, ''])} style={btn('#f3f4f6', '#374151', { marginTop: 6, padding: '6px 10px' })}>➕ Κι άλλο στοιχείο</button>}
+                <span style={lab}>ΚΑΘΕ ΠΟΣΑ ΛΕΠΤΑ ΕΝΑ ΣΤΟΙΧΕΙΟ</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {[5, 10, 15, 20, 30].map((m) => <button key={m} onClick={() => setEvery(m)} style={btn(every === m ? C.blue : '#f3f4f6', every === m ? 'white' : '#374151', { padding: '8px 10px' })}>{m}′</button>)}
+                </div>
+                <span style={lab}>ΤΙ ΚΑΝΕΙ ΟΠΟΙΟΣ ΤΟ ΒΡΕΙ</span>
+                <input style={input} value={claimHow} onChange={(e) => setClaimHow(e.target.value)} />
+                <div style={{ color: C.dim, fontSize: 12, marginTop: 4 }}>Το κυνήγι τρέχει παράλληλα με τα άλλα παιχνίδια. Αν το μαγαζί που το κρύβει είναι και ο χορηγός, το όνομά του δεν λέγεται πριν βρεθεί.</div>
+              </>
+            )}
             {mode === 'moment' && (<><span style={lab}>ΠΟΣΟΙ ΚΕΡΔΙΖΟΥΝ</span><input type="number" min={1} style={input} value={winners} onChange={(e) => setWinners(Number(e.target.value) || 1)} /></>)}
           </div>
 
@@ -272,6 +310,7 @@ export default function Builder() {
                   <input style={input} value={pushBody} onChange={(e) => setPushBody(e.target.value)} placeholder="Μήνυμα (κενό = αυτόματο με το δώρο)" />
                 </div>
               )}
+              {ch.push && mode === 'hunt' && <label style={{ paddingLeft: 30, fontSize: 14 }}><input type="checkbox" checked={pushEach} onChange={(e) => setPushEach(e.target.checked)} /> Push και σε κάθε στοιχείο</label>}
               {check('air', '🎙️ «Πες στον αέρα» στην έναρξη', 'Ο χειριστής βλέπει τι να πει, με το όνομα και το δώρο')}
               {check('chat', '💬 Χορηγός στο chat', 'Το μήνυμά του πάνω-πάνω στο chat, με κουμπί προς το μαγαζί')}
               {check('bubble', '📢 Φουσκαλάκι πάνω στην εφαρμογή', 'Πατώντας το πάει στο μαγαζί (μετράει κλικ)')}
@@ -306,7 +345,7 @@ export default function Builder() {
             <h2 style={h2}>📅 Τα παιχνίδια της βραδιάς ({games.length})</h2>
             <div style={{ display: 'grid', gap: 6 }}>
               {games.map((g) => {
-                const icon = g.cue.kind === 'poll_start' ? '🗳' : g.cue.kind === 'moment_start' ? '🎁' : '📝';
+                const icon = g.cue.payload?.hunt_start ? '🔍' : g.cue.kind === 'poll_start' ? '🗳' : g.cue.kind === 'moment_start' ? '🎁' : '📝';
                 const started = g.rows.some((r) => r.status !== 'pending');
                 return (
                   <div key={g.slot} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.line}` }}>

@@ -28,7 +28,7 @@ function channel(c: Cue): { icon: string; where: string } {
 
 export default function GameSheet({ slot, final, cues, sponsors, onClose }: { slot: number; final?: boolean; cues: Cue[]; sponsors: Sp[]; onClose: () => void }) {
   const rows = cues.filter((c) => c.slot === slot).sort((a, b) => +new Date(a.at) - +new Date(b.at) || a.id - b.id);
-  const start = rows.find((c) => ['poll_start', 'form_open', 'moment_start'].includes(c.kind));
+  const start = rows.find((c) => ['poll_start', 'form_open', 'moment_start'].includes(c.kind) || (c.kind === 'note' && c.payload?.hunt_start));
   const game = String(start?.payload?.game || rows.find((c) => c.payload?.game)?.payload?.game || 'Παιχνίδι');
   const sid = rows.find((c) => c.sponsor_id)?.sponsor_id ?? null;
   const sp = sid ? sponsors.find((x) => x.id === sid) || null : null;
@@ -61,6 +61,17 @@ export default function GameSheet({ slot, final, cues, sponsors, onClose }: { sl
   useEffect(() => { check(); const t = setInterval(check, 4000); return () => clearInterval(t); }, [check]);
 
   const doneCount = rows.filter((c) => c.status === 'done').length;
+  // 🔍 Κυνήγι θησαυρού: «Βρέθηκε!» σταματάει τα υπόλοιπα στοιχεία
+  const isHunt = !!start?.payload?.hunt_start;
+  const [foundAsk, setFoundAsk] = useState(false);
+  const [foundMsg, setFoundMsg] = useState('');
+  async function found() {
+    if (!foundAsk) { setFoundAsk(true); return; }
+    setFoundAsk(false);
+    const r = await fetch('/api/lefki/cues', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'hunt_found', slot }) });
+    const j = await r.json().catch(() => ({}));
+    setFoundMsg(r.ok ? `🏁 Σταμάτησαν ${j.skipped} επόμενα στοιχεία. Πες τον νικητή στον αέρα!` : j.error || 'Δεν έγινε');
+  }
   const tick = (v: boolean | null, yes: string, no: string) => (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 0' }}>
       <span style={{ fontSize: 18 }}>{v === null ? '⚪' : v ? '✅' : '⏸'}</span>
@@ -95,6 +106,15 @@ export default function GameSheet({ slot, final, cues, sponsors, onClose }: { sl
             <div style={{ color: C.amber, fontWeight: 800 }}>⚠️ Δεν έχει μπει χορηγός. Τα κείμενα με [χορηγός] δεν θα φύγουν.</div>
           )}
         </div>
+
+        {isHunt && (
+          <div style={{ marginTop: 12 }}>
+            <button onClick={found} style={{ width: '100%', padding: '14px', borderRadius: 12, border: 'none', cursor: 'pointer', fontWeight: 900, fontSize: 17, background: foundAsk ? '#ca8a04' : '#fef3c7', color: foundAsk ? 'white' : '#92400e' }}>
+              {foundAsk ? 'Σίγουρα; Πάτα ξανά: 🏁 Βρέθηκε!' : '🏁 Βρέθηκε το Golden Sticker!'}
+            </button>
+            {foundMsg && <div style={{ marginTop: 6, fontWeight: 800, color: '#166534' }}>{foundMsg}</div>}
+          </div>
+        )}
 
         {/* Ζωντανά στην εφαρμογή */}
         <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#f9fafb', border: `1px solid ${live.game ? C.green : C.line}` }}>

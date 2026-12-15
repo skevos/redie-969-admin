@@ -279,7 +279,7 @@ export default function LefkiPage() {
   const slotNums = useMemo(() => {
     const first = new Map<number, number>();
     for (const c of cues as any[]) if (c.slot) { const t0 = new Date(c.at).getTime(); if (!first.has(c.slot) || t0 < first.get(c.slot)!) first.set(c.slot, t0); }
-    const startOf = (n: number) => { const g: any = (cues as any[]).find((c) => c.slot === n && ['poll_start', 'form_open', 'moment_start'].includes(c.kind)); return g ? new Date(g.at).getTime() : first.get(n)!; };
+    const startOf = (n: number) => { const g: any = (cues as any[]).find((c) => c.slot === n && (['poll_start', 'form_open', 'moment_start'].includes(c.kind) || (c.kind === 'note' && c.payload?.hunt_start))); return g ? new Date(g.at).getTime() : first.get(n)!; };
     return [...first.keys()].sort((a, b) => startOf(a) - startOf(b));
   }, [cues]);
   const isFinalSlot = useCallback((n: number) => n === 6 || (cues as any[]).some((c) => c.slot === n && c.kind === 'form_open' && c.payload?.form_lefki === 'final'), [cues]);
@@ -363,6 +363,7 @@ export default function LefkiPage() {
   // 🏷 Τι είδους παιχνίδι είναι (για να ξεχωρίζουν)
   const gameType = (c: any) => {
     const mode = c?.payload?.mode;
+    if (c?.payload?.hunt_start) return { icon: '🔍', label: 'ΚΥΝΗΓΙ ΘΗΣΑΥΡΟΥ', how: `${c.payload?.clues || ''} στοιχεία στον αέρα → ψάχνουν το Golden Sticker στα μαγαζιά`, color: '#ca8a04' };
     if (c?.kind === 'poll_start') return { icon: '🗳', label: 'ΨΗΦΟΦΟΡΙΑ', how: 'ψηφίζουν μέσα στην εφαρμογή', color: '#3b82f6' };
     if (c?.kind === 'moment_start') return { icon: '🎁', label: 'ΠΕΦΤΕΙ ΔΩΡΟ', how: `οι πρώτοι ${c.payload?.max_claims || ''} κερδίζουν σε ${c.payload?.minutes || 3}′`, color: '#f59e0b' };
     if (c?.kind === 'form_open') {
@@ -374,7 +375,7 @@ export default function LefkiPage() {
   const slotGames = useMemo(() => {
     const out: { n: number; cue: any }[] = [];
     for (const n of slotNums) {
-      const c = cues.find((x: any) => x.slot === n && ['poll_start', 'form_open', 'moment_start'].includes(x.kind));
+      const c = cues.find((x: any) => x.slot === n && (['poll_start', 'form_open', 'moment_start'].includes(x.kind) || (x.kind === 'note' && x.payload?.hunt_start)));
       if (c) out.push({ n, cue: c });
     }
     return out;
