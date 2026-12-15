@@ -412,7 +412,7 @@ export default function LefkiPage() {
         .lk-grid{display:grid;grid-template-columns:minmax(330px,1fr) minmax(0,2fr);gap:14px;padding:14px;height:calc(100vh - 58px);box-sizing:border-box}
         .lk-right{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;min-height:0}
         .lk-col{display:flex;flex-direction:column;gap:14px;overflow-y:auto;overflow-x:hidden;min-width:0;min-height:0;padding:2px 4px 2px 2px}
-        @media (max-width:1500px){.lk-right{grid-template-columns:minmax(0,1fr);overflow-y:auto}.lk-right>.lk-col{overflow:visible}}
+        @media (max-width:1500px){.lk-right{display:flex;flex-direction:column;gap:14px;overflow-y:auto}.lk-right>.lk-col{overflow:visible;flex-shrink:0;min-height:auto}}
         @media (max-width:1180px){.lk-grid{grid-template-columns:minmax(0,1fr);height:auto}.lk-col,.lk-right{overflow:visible}}
       `}</style>
       <div className="lk-grid">
