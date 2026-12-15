@@ -30,7 +30,7 @@ const C = {
   bg: '#f8fafc', card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280',
   red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6',
 };
-const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0, overflowWrap: 'anywhere', boxSizing: 'border-box' };
+const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 14, flexShrink: 0, minWidth: 0, overflowWrap: 'anywhere', boxSizing: 'border-box' };
 const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 800, color: C.text };
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f9fafb', color: C.text, fontSize: 16, boxSizing: 'border-box' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: (({'#f3f4f6':'#374151','#e5e7eb':'#374151','#fef3c7':'#92400e','#fee2e2':'#b91c1c','#dcfce7':'#166534'} as Record<string,string>)[bg] || 'white'), fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
@@ -408,7 +408,16 @@ export default function LefkiPage() {
         <a href="/logout" style={{ color: C.dim, fontSize: 13 }}>Έξοδος</a>
       </div>
 
-      <div style={{ padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, maxWidth: 900, margin: '0 auto', boxSizing: 'border-box', width: '100%' }}>
+      <style>{`
+        .lk-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;padding:14px;height:calc(100vh - 58px);box-sizing:border-box}
+        .lk-right{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;min-height:0}
+        .lk-col{display:flex;flex-direction:column;gap:14px;overflow-y:auto;min-width:0;min-height:0;padding:2px 4px 2px 2px}
+        @media (max-width:1500px){.lk-right{grid-template-columns:minmax(0,1fr);overflow-y:auto}.lk-right>.lk-col{overflow:visible}}
+        @media (max-width:900px){.lk-grid{grid-template-columns:minmax(0,1fr);height:auto}.lk-col,.lk-right{overflow:visible}}
+      `}</style>
+      <div className="lk-grid">
+        {/* ◀ Ζωντανά: κατάσταση, τώρα, επόμενο, σταμάτα */}
+        <div className="lk-col">
         {/* 1. Κατάσταση */}
         <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, background: health === 'ok' ? '#ecfdf5' : health === 'warn' ? '#fffbeb' : health === 'bad' ? '#fef2f2' : C.card, borderColor: health === 'ok' ? C.green : health === 'warn' ? C.amber : health === 'bad' ? C.red : C.line }}>
           <div style={{ fontSize: 34 }}>{health === 'ok' ? '✅' : health === 'warn' ? '⚠️' : health === 'bad' ? '❌' : '…'}</div>
@@ -514,34 +523,6 @@ export default function LefkiPage() {
           )}
         </div>
 
-        {/* 2γ. Όλα τα παιχνίδια: πατάς πάνω → ποιος χορηγός, πού φαίνεται, τι έγινε */}
-        {slots.length > 0 && (
-          <div style={card}>
-            <div style={{ color: C.dim, fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🎮 ΤΑ ΠΑΙΧΝΙΔΙΑ ΤΗΣ ΒΡΑΔΙΑΣ · πάτα πάνω για πλήρη αναφορά</div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              {slots.map((g) => {
-                const rows = cues.filter((c: any) => c.slot === g.n);
-                const done = rows.filter((c) => c.status === 'done').length;
-                const failed = rows.some((c) => c.status === 'failed');
-                const sp = g.sponsorId ? sponsors.find((x) => x.id === g.sponsorId) : null;
-                const icon = failed ? '❌' : done === rows.length ? '✅' : done > 0 ? '⏳' : '⚪';
-                return (
-                  <button key={g.n} onClick={() => setSheetSlot(g.n)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: `1px solid ${failed ? C.red : C.line}`, background: 'transparent', color: C.text, cursor: 'pointer' }}>
-                    <span style={{ fontSize: 18 }}>{icon}</span>
-                    <span style={{ fontWeight: 900, width: 48 }}>{hhmm(g.at)}</span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ fontWeight: 800 }}>{g.name}</span>
-                      <span style={{ color: g.n === 6 ? C.dim : sp ? C.dim : C.amber, fontSize: 13 }}> · {g.n === 6 ? 'όλοι οι χορηγοί' : sp ? sp.name : '⚠️ χωρίς χορηγό'}</span>
-                    </span>
-                    <span style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>{done}/{rows.length} ›</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-        {sheetSlot !== null && <GameSheet slot={sheetSlot} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
-
         {/* 3. Μετά */}
         <div style={{ ...card, borderColor: next && nextIn !== null && nextIn <= 0 ? C.amber : C.line }}>
           {!next ? (
@@ -575,16 +556,114 @@ export default function LefkiPage() {
 
         {/* 4. Κόκκινο κουμπί */}
         <div>
-          <button onClick={stopEverything} style={btn(C.red, { width: '100%', fontSize: 22, padding: '20px' })}>⏸ Σταμάτα τα όλα</button>
+          <button onClick={stopEverything} style={btn(C.red, { width: '100%', fontSize: 20, padding: '16px' })}>⏸ Σταμάτα τα όλα</button>
           <div style={{ color: C.dim, fontSize: 13, textAlign: 'center', marginTop: 6 }}>Μόνο αν δεις κάτι λάθος στην εφαρμογή. Η μουσική συνεχίζει. Μετά πάρε τηλέφωνο τον Σκεύο.</div>
         </div>
 
-        {/* ═════════ Χειροκίνητος έλεγχος ═════════ */}
-        {!manualOpen ? (
-          <button onClick={() => setManualOpen(true)} style={btn('#f3f4f6', { width: '100%', marginTop: 10 })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button>
-        ) : (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
+        </div>
+        <div className="lk-right">
+          {/* ▣ Τα παιχνίδια της βραδιάς + έτοιμα παιχνίδια */}
+          <div className="lk-col">
+        {/* 2γ. Όλα τα παιχνίδια: πατάς πάνω → ποιος χορηγός, πού φαίνεται, τι έγινε */}
+        {slots.length > 0 && (
+          <div style={card}>
+            <div style={{ color: C.dim, fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🎮 ΤΑ ΠΑΙΧΝΙΔΙΑ ΤΗΣ ΒΡΑΔΙΑΣ · πάτα πάνω για πλήρη αναφορά</div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {slots.map((g) => {
+                const rows = cues.filter((c: any) => c.slot === g.n);
+                const done = rows.filter((c) => c.status === 'done').length;
+                const failed = rows.some((c) => c.status === 'failed');
+                const sp = g.sponsorId ? sponsors.find((x) => x.id === g.sponsorId) : null;
+                const icon = failed ? '❌' : done === rows.length ? '✅' : done > 0 ? '⏳' : '⚪';
+                return (
+                  <button key={g.n} onClick={() => setSheetSlot(g.n)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '10px 12px', borderRadius: 12, border: `1px solid ${failed ? C.red : C.line}`, background: 'transparent', color: C.text, cursor: 'pointer' }}>
+                    <span style={{ fontSize: 18 }}>{icon}</span>
+                    <span style={{ fontWeight: 900, width: 48 }}>{hhmm(g.at)}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ fontWeight: 800 }}>{g.name}</span>
+                      <span style={{ color: g.n === 6 ? C.dim : sp ? C.dim : C.amber, fontSize: 13 }}> · {g.n === 6 ? 'όλοι οι χορηγοί' : sp ? sp.name : '⚠️ χωρίς χορηγό'}</span>
+                    </span>
+                    <span style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>{done}/{rows.length} ›</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {sheetSlot !== null && <GameSheet slot={sheetSlot} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
+
+            {manualOpen && (
+              <>
+            {/* Έτοιμα παιχνίδια */}
+            <div style={card}>
+              <h2 style={h2}>📋 Έτοιμα παιχνίδια</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                <span style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>Διάρκεια:</span>
+                {MINUTES.map((m) => (
+                  <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
+                ))}
+                <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
+              </div>
+              <div style={{ color: C.dim, fontSize: 12, marginTop: -6, marginBottom: 10 }}>Η διάρκεια ισχύει για τις 🗳 ψηφοφορίες. Οι 📝 φόρμες και το 🎁 δώρο έχουν τον δικό τους χρόνο.</div>
+              {slotGames.length > 0 && (
+                <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+                  {slotGames.map(({ n, cue: c }) => {
+                    const t = gameType(c);
+                    return (
+                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}`, borderLeft: `5px solid ${t.color}` }}>
+                        <button onClick={() => startSlotGame(c)} style={btn(c.status === 'done' ? '#e5e7eb' : C.green, { padding: '10px 14px' })}>{c.status === 'done' ? '✓' : '▶'}</button>
+                        <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setSheetSlot(n)}>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: t.color, borderRadius: 999, padding: '2px 8px' }}>{t.icon} {t.label}</span>
+                            <span style={{ color: C.dim, fontSize: 12, fontWeight: 800 }}>{hhmm(c.at)}</span>
+                          </div>
+                          <div style={{ fontWeight: 800, marginTop: 2 }}>{c.payload?.game || 'Παιχνίδι'}{c.sponsor_name ? <span style={{ color: C.dim, fontWeight: 600 }}> · από {c.sponsor_name}</span> : null}</div>
+                          <div style={{ color: C.dim, fontSize: 12 }}>{t.how}{c.status === 'done' ? ' · ✅ παίχτηκε' : ''}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {ready.filter((p) => !slotPollIds.has(p.id)).length > 0 && <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, margin: '4px 0 6px' }}>ΑΛΛΕΣ ΨΗΦΟΦΟΡΙΕΣ</div>}
+              <div style={{ display: 'grid', gap: 8 }}>
+                {ready.filter((p) => !slotPollIds.has(p.id)).map((p) => (
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}` }}>
+                    <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: '#3b82f6', borderRadius: 999, padding: '2px 8px' }}>🗳 ΨΗΦΟΦΟΡΙΑ</span>
+                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{p.question}</div>
+                      <div style={{ color: C.dim, fontSize: 12 }}>{optionsOf(p).map((o) => o.t).join(' · ')}{p.sponsor_name ? ` — ${p.sponsor_name}` : ''}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Νέο παιχνίδι */}
+            <div style={card}>
+              <h2 style={h2}>➕ Νέο παιχνίδι</h2>
+              <input style={{ ...input, marginBottom: 8 }} placeholder="Ερώτηση (π.χ. Ποιο τραγούδι θέλετε μετά;)" value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                <input style={input} placeholder="Απάντηση 1" value={draft.o1} onChange={(e) => setDraft({ ...draft, o1: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 2" value={draft.o2} onChange={(e) => setDraft({ ...draft, o2: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 3 (προαιρ.)" value={draft.o3} onChange={(e) => setDraft({ ...draft, o3: e.target.value })} />
+                <input style={input} placeholder="Απάντηση 4 (προαιρ.)" value={draft.o4} onChange={(e) => setDraft({ ...draft, o4: e.target.value })} />
+              </div>
+              <input style={{ ...input, marginBottom: 10 }} placeholder="Χορηγός / μαγαζί (προαιρ.)" value={draft.sponsor} onChange={(e) => setDraft({ ...draft, sponsor: e.target.value })} />
+              <button onClick={createPoll} style={btn(C.blue, { width: '100%' })}>💾 Αποθήκευση στα έτοιμα</button>
+            </div>
+
+              </>
+            )}
+          </div>
+          {/* ▶ Χειροκίνητος έλεγχος: ειδοποιήσεις, ανακοίνωση, χορηγοί, πρόγραμμα */}
+          <div className="lk-col">
+            {!manualOpen ? (
+          <button onClick={() => setManualOpen(true)} style={btn('#f3f4f6', { width: '100%', marginTop: 0 })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button>
+            ) : (
+              <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 0 }}>
               <div style={{ flex: 1, height: 1, background: C.line }} />
               <div style={{ color: C.dim, fontWeight: 800, fontSize: 13 }}>🔧 ΧΕΙΡΟΚΙΝΗΤΟΣ ΕΛΕΓΧΟΣ</div>
               <div style={{ flex: 1, height: 1, background: C.line }} />
@@ -662,66 +741,6 @@ export default function LefkiPage() {
               </div>
             )}
 
-            {/* Έτοιμα παιχνίδια */}
-            <div style={card}>
-              <h2 style={h2}>📋 Έτοιμα παιχνίδια</h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-                <span style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>Διάρκεια:</span>
-                {MINUTES.map((m) => (
-                  <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
-                ))}
-                <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
-              </div>
-              <div style={{ color: C.dim, fontSize: 12, marginTop: -6, marginBottom: 10 }}>Η διάρκεια ισχύει για τις 🗳 ψηφοφορίες. Οι 📝 φόρμες και το 🎁 δώρο έχουν τον δικό τους χρόνο.</div>
-              {slotGames.length > 0 && (
-                <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
-                  {slotGames.map(({ n, cue: c }) => {
-                    const t = gameType(c);
-                    return (
-                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}`, borderLeft: `5px solid ${t.color}` }}>
-                        <button onClick={() => startSlotGame(c)} style={btn(c.status === 'done' ? '#e5e7eb' : C.green, { padding: '10px 14px' })}>{c.status === 'done' ? '✓' : '▶'}</button>
-                        <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setSheetSlot(n)}>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: t.color, borderRadius: 999, padding: '2px 8px' }}>{t.icon} {t.label}</span>
-                            <span style={{ color: C.dim, fontSize: 12, fontWeight: 800 }}>{hhmm(c.at)}</span>
-                          </div>
-                          <div style={{ fontWeight: 800, marginTop: 2 }}>{c.payload?.game || 'Παιχνίδι'}{c.sponsor_name ? <span style={{ color: C.dim, fontWeight: 600 }}> · από {c.sponsor_name}</span> : null}</div>
-                          <div style={{ color: C.dim, fontSize: 12 }}>{t.how}{c.status === 'done' ? ' · ✅ παίχτηκε' : ''}</div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {ready.filter((p) => !slotPollIds.has(p.id)).length > 0 && <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, margin: '4px 0 6px' }}>ΑΛΛΕΣ ΨΗΦΟΦΟΡΙΕΣ</div>}
-              <div style={{ display: 'grid', gap: 8 }}>
-                {ready.filter((p) => !slotPollIds.has(p.id)).map((p) => (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}` }}>
-                    <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: '#3b82f6', borderRadius: 999, padding: '2px 8px' }}>🗳 ΨΗΦΟΦΟΡΙΑ</span>
-                      <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{p.question}</div>
-                      <div style={{ color: C.dim, fontSize: 12 }}>{optionsOf(p).map((o) => o.t).join(' · ')}{p.sponsor_name ? ` — ${p.sponsor_name}` : ''}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Νέο παιχνίδι */}
-            <div style={card}>
-              <h2 style={h2}>➕ Νέο παιχνίδι</h2>
-              <input style={{ ...input, marginBottom: 8 }} placeholder="Ερώτηση (π.χ. Ποιο τραγούδι θέλετε μετά;)" value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-                <input style={input} placeholder="Απάντηση 1" value={draft.o1} onChange={(e) => setDraft({ ...draft, o1: e.target.value })} />
-                <input style={input} placeholder="Απάντηση 2" value={draft.o2} onChange={(e) => setDraft({ ...draft, o2: e.target.value })} />
-                <input style={input} placeholder="Απάντηση 3 (προαιρ.)" value={draft.o3} onChange={(e) => setDraft({ ...draft, o3: e.target.value })} />
-                <input style={input} placeholder="Απάντηση 4 (προαιρ.)" value={draft.o4} onChange={(e) => setDraft({ ...draft, o4: e.target.value })} />
-              </div>
-              <input style={{ ...input, marginBottom: 10 }} placeholder="Χορηγός / μαγαζί (προαιρ.)" value={draft.sponsor} onChange={(e) => setDraft({ ...draft, sponsor: e.target.value })} />
-              <button onClick={createPoll} style={btn(C.blue, { width: '100%' })}>💾 Αποθήκευση στα έτοιμα</button>
-            </div>
-
             {/* Ανακοίνωση */}
             <div style={card}>
               <h2 style={h2}>📢 Ανακοίνωση μέσα στην εφαρμογή</h2>
@@ -793,8 +812,10 @@ export default function LefkiPage() {
 
             {/* Πρόγραμμα βραδιάς: μόνο owner/admin */}
             {editor && <Rundown now={now} polls={polls} fx={[]} say={say} ask={ask} cues={cues} auto={auto} owner={owner} reload={loadCues} />}
-          </>
-        )}
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
       {dlg && (
