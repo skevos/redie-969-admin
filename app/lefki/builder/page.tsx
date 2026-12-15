@@ -2,7 +2,7 @@
 // 🧩 Φτιάξε παιχνίδι: χορηγός + παιχνίδι + πού θα φαίνεται → όλες οι γραμμές του προγράμματος μαζί.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-type Sp = { id: number; name: string; prize: string | null; link_url: string | null; chat_text?: string | null };
+type Sp = { id: number; name: string; prize: string | null; link_url: string | null; chat_text?: string | null; air_line?: string | null; logo_url?: string | null };
 type Cue = { id: number; at: string; kind: string; label: string | null; payload: any; raw_payload?: any; status: string; slot: number | null; sponsor_id: number | null; sponsor_name?: string | null };
 type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment';
 
@@ -33,7 +33,9 @@ export default function Builder() {
 
   // φόρμα
   const [spId, setSpId] = useState<string>('new');
-  const [sp, setSp] = useState({ name: '', prize: '', link_url: '', chat_text: '' });
+  const EMPTY = { name: '', prize: '', link_url: '', chat_text: '', air_line: '' };
+  const [sp, setSp] = useState(EMPTY);
+  const [spDelAsk, setSpDelAsk] = useState(false);
   const [mode, setMode] = useState<Mode>('quiz');
   const [name, setName] = useState('Κουίζ');
   const [time, setTime] = useState('19:00');
@@ -59,9 +61,37 @@ export default function Builder() {
   useEffect(() => { load(); }, [load]);
 
   const chosen = spId !== 'new' ? sponsors.find((x) => String(x.id) === spId) || null : null;
-  const spName = chosen?.name || sp.name.trim() || '[χορηγός]';
-  const spPrize = chosen?.prize || sp.prize.trim() || '[δώρο]';
-  const spLink = chosen ? !!chosen.link_url : !!sp.link_url.trim();
+  function chooseSponsor(id: string) {
+    setSpId(id); setSpDelAsk(false);
+    const x = sponsors.find((y) => String(y.id) === id);
+    setSp(x ? { name: x.name || '', prize: x.prize || '', link_url: x.link_url || '', chat_text: x.chat_text || '', air_line: x.air_line || '' } : EMPTY);
+  }
+  const spDirty = !!chosen && (sp.name !== (chosen.name || '') || sp.prize !== (chosen.prize || '') || sp.link_url !== (chosen.link_url || '') || sp.chat_text !== (chosen.chat_text || '') || sp.air_line !== (chosen.air_line || ''));
+  async function saveSponsor(quiet = false): Promise<number | null> {
+    if (!sp.name.trim()) { setMsg({ t: 'Γράψε το όνομα του χορηγού', bad: true }); return null; }
+    const body = { action: 'sponsor_save', sponsor: { ...(chosen ? { id: chosen.id, logo_url: chosen.logo_url || null } : {}), ...sp } };
+    const r = await fetch('/api/lefki/cues', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg({ t: j.error || 'Δεν αποθηκεύτηκε ο χορηγός', bad: true }); return null; }
+    const rr = await fetch('/api/lefki/cues', { cache: 'no-store', credentials: 'same-origin' });
+    const jj = await rr.json(); setCues(jj.cues || []); setSponsors(jj.sponsors || []);
+    const found = (jj.sponsors || []).find((x: Sp) => chosen ? x.id === chosen.id : x.name === sp.name.trim());
+    if (found) setSpId(String(found.id));
+    if (!quiet) setMsg({ t: chosen ? `💾 Αποθηκεύτηκαν οι αλλαγές του «${sp.name.trim()}». Ισχύουν και για τα παιχνίδια του που έχουν ήδη φτιαχτεί.` : `💾 Νέος χορηγός «${sp.name.trim()}»` });
+    return found?.id ?? null;
+  }
+  async function deleteSponsor() {
+    if (!chosen) return;
+    if (!spDelAsk) { setSpDelAsk(true); return; }
+    setSpDelAsk(false);
+    const r = await fetch('/api/lefki/cues', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sponsor_delete', id: chosen.id }) });
+    const j = await r.json().catch(() => ({}));
+    setMsg(r.ok ? { t: `🗑 Σβήστηκε ο χορηγός «${chosen.name}». Τα παιχνίδια του έμειναν χωρίς χορηγό.` } : { t: j.error || 'Δεν έγινε', bad: true });
+    setSpId('new'); setSp(EMPTY); load();
+  }
+  const spName = sp.name.trim() || '[χορηγός]';
+  const spPrize = sp.prize.trim() || '[δώρο]';
+  const spLink = !!sp.link_url.trim();
   const M = MODES.find((x) => x.m === mode)!;
   const fill = (s: string) => s.replace(/\[χορηγός\]/g, spName).replace(/\[δώρο\]/g, spPrize);
 
@@ -110,9 +140,13 @@ export default function Builder() {
     setMsg(null);
     const options = opts.map((o) => o.trim()).filter(Boolean);
     const game: any = { mode, name: name.trim(), time, minutes, question: question.trim(), options, answer: answer.trim(), winners, ch, pushTitle: pushTitle.trim(), pushBody: pushBody.trim(), bubbleText: bubbleText.trim(), winnerText: winnerText.trim() };
-    if (spId === 'new') game.sponsor = sp; else game.sponsor_id = Number(spId);
     setBusy(true);
     try {
+      if (spId === 'new') game.sponsor = sp;
+      else {
+        if (spDirty) { const id = await saveSponsor(true); if (!id) return; }
+        game.sponsor_id = Number(spId);
+      }
       const r = await fetch('/api/lefki/builder', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', game }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg({ t: j.error || 'Δεν έγινε', bad: true }); return; }
@@ -153,24 +187,26 @@ export default function Builder() {
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={card}>
             <h2 style={h2}>1. 🤝 Χορηγός</h2>
-            <select value={spId} onChange={(e) => setSpId(e.target.value)} style={input}>
+            <select value={spId} onChange={(e) => chooseSponsor(e.target.value)} style={input}>
               <option value="new">➕ Νέος χορηγός</option>
               {sponsors.map((x) => <option key={x.id} value={x.id}>{x.name}{x.prize ? ` · ${x.prize}` : ''}</option>)}
             </select>
-            {spId === 'new' ? (
-              <>
-                <span style={lab}>ΟΝΟΜΑ ΜΑΓΑΖΙΟΥ</span>
-                <input style={input} value={sp.name} onChange={(e) => setSp({ ...sp, name: e.target.value })} placeholder="π.χ. Κάβα Αιγαίον" />
-                <span style={lab}>ΔΩΡΟ</span>
-                <input style={input} value={sp.prize} onChange={(e) => setSp({ ...sp, prize: e.target.value })} placeholder="π.χ. 2 κοκτέιλ" />
-                <span style={lab}>LINK (Facebook / Instagram / site)</span>
-                <input style={input} value={sp.link_url} onChange={(e) => setSp({ ...sp, link_url: e.target.value })} placeholder="https://instagram.com/..." />
-                <span style={lab}>ΜΗΝΥΜΑ ΣΤΟ CHAT (προαιρετικό)</span>
-                <input style={input} value={sp.chat_text} onChange={(e) => setSp({ ...sp, chat_text: e.target.value })} placeholder="π.χ. 🍸 Κάβα Αιγαίον: 2+1 σε όλα τα κοκτέιλ απόψε!" />
-              </>
-            ) : chosen && (
-              <div style={{ marginTop: 8, color: C.dim, fontSize: 14 }}>🎁 {chosen.prize || '⚠️ χωρίς δώρο'} · {chosen.link_url ? '🔗 έχει link' : '⚠️ χωρίς link'}</div>
-            )}
+            <span style={lab}>ΟΝΟΜΑ ΜΑΓΑΖΙΟΥ</span>
+            <input style={input} value={sp.name} onChange={(e) => setSp({ ...sp, name: e.target.value })} placeholder="π.χ. Κάβα Αιγαίον" />
+            <span style={lab}>ΔΩΡΟ</span>
+            <input style={input} value={sp.prize} onChange={(e) => setSp({ ...sp, prize: e.target.value })} placeholder="π.χ. 2 κοκτέιλ" />
+            <span style={lab}>LINK (Facebook / Instagram / site)</span>
+            <input style={input} value={sp.link_url} onChange={(e) => setSp({ ...sp, link_url: e.target.value })} placeholder="https://instagram.com/..." />
+            <span style={lab}>ΜΗΝΥΜΑ ΣΤΟ CHAT (προαιρετικό)</span>
+            <input style={input} value={sp.chat_text} onChange={(e) => setSp({ ...sp, chat_text: e.target.value })} placeholder="π.χ. 🍸 Κάβα Αιγαίον: 2+1 σε όλα τα κοκτέιλ απόψε!" />
+            <span style={lab}>ΦΡΑΣΗ ΓΙΑ ΤΟΝ ΑΕΡΑ (προαιρετικό)</span>
+            <input style={input} value={sp.air_line} onChange={(e) => setSp({ ...sp, air_line: e.target.value })} placeholder="π.χ. Κάβα Αιγαίον, στο λιμάνι, ανοιχτά ως αργά!" />
+            <div style={{ color: C.dim, fontSize: 12, marginTop: 6 }}>Σβήνεις ένα πεδίο για να φύγει η πληροφορία. Οι αλλαγές ισχύουν και στα παιχνίδια του που υπάρχουν ήδη.</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <button onClick={() => saveSponsor()} disabled={!!chosen && !spDirty} style={btn(chosen && !spDirty ? '#f3f4f6' : C.blue, chosen && !spDirty ? '#9ca3af' : 'white')}>{chosen ? (spDirty ? '💾 Αποθήκευση αλλαγών' : '✓ Αποθηκευμένος') : '💾 Αποθήκευση χορηγού'}</button>
+              {chosen && <button onClick={deleteSponsor} style={btn(spDelAsk ? C.red : '#fee2e2', spDelAsk ? 'white' : '#b91c1c')}>{spDelAsk ? 'Σίγουρα; 🗑 Σβήσιμο' : '🗑 Σβήσιμο χορηγού'}</button>}
+              {chosen && <a href={`/lefki/report/${chosen.id}`} style={{ ...btn('#f3f4f6', '#374151'), textDecoration: 'none' }}>📄 Αναφορά</a>}
+            </div>
           </div>
 
           <div style={card}>

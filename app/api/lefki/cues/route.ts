@@ -36,6 +36,8 @@ export async function GET(req: NextRequest) {
     const sp = c.sponsor_id ? all.find((x) => x.id === c.sponsor_id) || null : null;
     const p = { ...(c.payload || {}) };
     for (const k of ['title', 'body', 'text', 'description', 'subtitle', 'done_text']) if (typeof p[k] === 'string') p[k] = fillText(p[k], sp, all);
+    // Η φράση του χορηγού για τον αέρα μπαίνει στο «πες στον αέρα» της έναρξης
+    if (c.kind === 'note' && sp?.air_line && /πες στον αέρα/i.test(c.label || '') && typeof p.text === 'string') p.text = `${p.text} ➕ Πες και: «${sp.air_line}»`;
     return { ...c, payload: p, raw_payload: c.payload, sponsor_name: sp?.name || null };
   });
   const isEditor = s.role === 'owner' || s.role === 'admin';
