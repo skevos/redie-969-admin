@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
-import { claimAndRun, fillText, Sponsor } from '../../../lib/lefkiRunner';
+import { claimAndRun, fillText, Sponsor, closeGameForms } from '../../../lib/lefkiRunner';
 import { jsonError, requireAdmin } from '../../../lib/serverAuth';
 
 export const runtime = 'nodejs';
@@ -70,6 +70,13 @@ export async function POST(req: NextRequest) {
     const { error } = await db.from('lefki_config').upsert({ id: 1, auto_enabled: false, updated_at: new Date().toISOString(), updated_by: (s.name || s.role) + ' (παύση)' });
     if (error) return jsonError(error.message, 500);
     return NextResponse.json({ auto: false });
+  }
+
+  // ⏹ Κλείνει τα παιχνίδια-φόρμες (ή ένα συγκεκριμένο). Επιτρέπεται και στον χειριστή.
+  if (b?.action === 'stop_games') {
+    const only = b.form_id ? [Number(b.form_id)] : undefined;
+    const closed = await closeGameForms(only);
+    return NextResponse.json({ closed });
   }
 
   if (!editor) return jsonError('Δεν επιτρέπεται στον χειριστή', 403);

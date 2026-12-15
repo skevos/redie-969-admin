@@ -139,6 +139,21 @@ export default function LefkiPage() {
     } catch {}
   }, []);
   useEffect(() => { loadMoment(); const t = setInterval(loadMoment, 3000); return () => clearInterval(t); }, [loadMoment]);
+  // ── 📝 Παιχνίδι-φόρμα που είναι ανοιχτό στην εφαρμογή ΤΩΡΑ (κουίζ, λέξη, αριθμός, τελικός)
+  const [gameForms, setGameForms] = useState<{ id: number; title: string }[]>([]);
+  const loadGameForms = useCallback(async () => {
+    try {
+      const { data } = await supabase.from('app_forms').select('id, title, card, is_active').eq('is_active', true);
+      setGameForms(((data as any[]) || []).filter((f) => f?.card && f.card.lefki).map((f) => ({ id: Number(f.id), title: String(f.title || '') })));
+    } catch {}
+  }, []);
+  useEffect(() => { loadGameForms(); const t = setInterval(loadGameForms, 4000); return () => clearInterval(t); }, [loadGameForms]);
+  async function stopGameForm(id?: number) {
+    const { ok, j } = await postCue({ action: 'stop_games', form_id: id });
+    say(ok ? (j.closed?.length ? '⏹ Το παιχνίδι έκλεισε στην εφαρμογή' : 'Δεν ήταν ανοιχτό') : `❌ ${j.error || 'Δεν έγινε'}`, !ok);
+    loadGameForms();
+  }
+
   async function stopMoment() {
     const { error } = await adminDb.from('presence_moments').update({ is_active: false }).eq('is_active', true);
     if (error) { say('Σφάλμα: ' + error.message, true); return; }
@@ -294,15 +309,16 @@ export default function LefkiPage() {
 
   // ── Το κόκκινο κουμπί
   async function stopEverything() {
-    if (!(await ask('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια και δώρα (Moments)\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;'))) return;
+    if (!(await ask('ΣΤΑΜΑΤΑΩ ΤΑ ΟΛΑ:\n• παιχνίδια (ψηφοφορίες, κουίζ, φόρμες) και δώρα (Moments)\n• ανακοίνωση\n• αυτόματο πρόγραμμα\n\nΗ μουσική ΣΥΝΕΧΙΖΕΙ κανονικά. Σίγουρα;'))) return;
     await postCue({ action: 'pause' });
     await adminDb.from('polls').update({ is_active: false, countdown_end: null }).eq('is_active', true);
     await adminDb.from('presence_moments').update({ is_active: false }).eq('is_active', true);
     await adminDb.from('app_animations').update({ is_active: false }).eq('is_active', true).neq('type', 'dedication');
     await adminDb.from('settings').update({ announcement_active: false }).eq('id', 1);
+    await postCue({ action: 'stop_games' });
     setAnnOn(false);
     say('⏸ Όλα σταμάτησαν. Η μουσική παίζει κανονικά. Πάρε τηλέφωνο τον Σκεύο.');
-    loadPolls(); loadCues(); loadMoment();
+    loadPolls(); loadCues(); loadMoment(); loadGameForms();
   }
 
   // ── «Μετά» από το πρόγραμμα
@@ -406,8 +422,25 @@ export default function LefkiPage() {
         </div>
 
         {/* 2. Τώρα γίνεται */}
-        <div style={{ ...card, borderColor: active || moment ? C.green : C.line }}>
+        <div style={{ ...card, borderColor: active || moment || gameForms.length ? C.green : C.line }}>
           <div style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>ΤΩΡΑ ΓΙΝΕΤΑΙ</div>
+          {gameForms.map((f) => {
+            const open: any = cues.filter((c: any) => c.kind === 'form_open' && c.status === 'done' && c.done_at && Number(c.payload?.form_id) === f.id).sort((a: any, b: any) => +new Date(b.done_at) - +new Date(a.done_at))[0];
+            const close: any = open ? cues.find((c: any) => c.kind === 'form_close' && c.slot === open.slot) : null;
+            const planned = open && close ? Math.round((new Date(close.at).getTime() - new Date(open.at).getTime()) / 60000) : 10;
+            const lim = open ? new Date(open.done_at).getTime() + (Math.min(30, Math.max(3, planned || 10)) + 5) * 60000 : null;
+            return (
+              <div key={f.id} style={{ marginTop: 4, marginBottom: 14 }}>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>📝 {f.title}</div>
+                <div style={{ color: C.dim, marginTop: 4 }}>
+                  Ανοιχτό στην εφαρμογή{open ? ` από ${hhmm(open.done_at)}` : ''}{lim ? ` · κλείνει μόνο του το αργότερο ${hhmm(new Date(lim).toISOString())}` : ' · άνοιξε από τη σελίδα Φόρμες'}
+                </div>
+                <button onClick={async () => { if (await ask(`Κλείνω ΜΟΝΟ το παιχνίδι «${f.title}» στην εφαρμογή;`)) stopGameForm(f.id); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+                  ⏹ Κλείσε αυτό το παιχνίδι
+                </button>
+              </div>
+            );
+          })}
           {moment && (
             <div style={{ marginTop: 4, marginBottom: active ? 14 : 0 }}>
               <div style={{ fontSize: 20, fontWeight: 800 }}>🎁 {moment.title}{moment.sponsor_name ? ` · από ${moment.sponsor_name}` : ''}</div>
@@ -420,7 +453,7 @@ export default function LefkiPage() {
             </div>
           )}
           {!active ? (
-            !moment && <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎶 Μουσική</div>
+            !moment && !gameForms.length && <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎶 Μουσική</div>
           ) : (
             <>
               <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>🎮 {active.question}{active.sponsor_name ? ` · από ${active.sponsor_name}` : ''}</div>

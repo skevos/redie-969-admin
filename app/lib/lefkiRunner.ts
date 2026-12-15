@@ -248,3 +248,64 @@ export async function claimAndRun(id: number, origin: string, by: string, allowA
     return { ok: false, result };
   }
 }
+
+
+/** 🧹 Κλείνει τις φόρμες-παιχνίδια της Λευκής Νύχτας (όλες ή όσες δοθούν) και ξαναβάζει όποια φόρμα είχε κρύψει το παιχνίδι (π.χ. τα αιτήματα). */
+export async function closeGameForms(only?: number[]): Promise<number[]> {
+  const db = getSupabaseAdmin();
+  const { data: open } = await db.from('app_forms').select('id, card').eq('is_active', true);
+  const ids = (open || []).filter((f: any) => f?.card && f.card.lefki).map((f: any) => Number(f.id)).filter((id: number) => !only || only.includes(id));
+  if (!ids.length) return [];
+  await db.from('app_forms').update({ is_active: false }).in('id', ids);
+  const { data: opens } = await db.from('lefki_cues').select('metric').eq('kind', 'form_open').eq('status', 'done').order('done_at', { ascending: false }).limit(30);
+  const seen = new Set<number>();
+  const restore = new Set<number>();
+  for (const o of opens || []) {
+    const m: any = (o as any).metric || {};
+    const fid = Number(m.form_id);
+    if (!ids.includes(fid) || seen.has(fid)) continue;
+    seen.add(fid);
+    if (Array.isArray(m.restore)) m.restore.forEach((x: any) => restore.add(Number(x)));
+  }
+  const lefkiIds = new Set((open || []).filter((f: any) => f?.card && f.card.lefki).map((f: any) => Number(f.id)));
+  const back = [...restore].filter((x) => !ids.includes(x) && !lefkiIds.has(x));
+  if (back.length) await db.from('app_forms').update({ is_active: true }).in('id', back);
+  return ids;
+}
+
+/** ⏱ Πόσα λεπτά μένει ανοιχτό ένα παιχνίδι-φόρμα: όσο λέει το πρόγραμμα (άνοιγμα → κλείσιμο), αλλιώς 10′. */
+export function formMinutes(open: any, cues: any[]): number {
+  const close = cues.find((c) => c.kind === 'form_close' && c.slot != null && c.slot === open.slot);
+  const planned = close ? Math.round((new Date(close.at).getTime() - new Date(open.at).getTime()) / 60000) : Number(open?.payload?.minutes) || 10;
+  return Math.min(30, Math.max(3, planned || 10));
+}
+export const FORM_GRACE_MIN = 5;
+
+/**
+ * 🛡 Δίχτυ ασφαλείας (τρέχει κάθε 30″, ΑΚΟΜΑ ΚΑΙ με κλειστό αυτόματο):
+ * - παιχνίδι-φόρμα που ξεχάστηκε ανοιχτό κλείνει μόνο του (διάρκεια προγράμματος + 5′)
+ * - ψηφοφορία με χρόνο που έληξε πάνω από 10′ πριν φεύγει από την εφαρμογή
+ * Φόρμες που άνοιξαν με το χέρι από τη σελίδα «Φόρμες» (χωρίς γραμμή προγράμματος) δεν τις αγγίζει.
+ */
+export async function sweepStaleGames(): Promise<{ forms: number[]; polls: number[] }> {
+  const db = getSupabaseAdmin();
+  const out = { forms: [] as number[], polls: [] as number[] };
+  const { data: open } = await db.from('app_forms').select('id, card').eq('is_active', true);
+  const gameIds = (open || []).filter((f: any) => f?.card && f.card.lefki).map((f: any) => Number(f.id));
+  if (gameIds.length) {
+    const { data: cues } = await db.from('lefki_cues').select('id, kind, slot, at, done_at, status, payload, metric').in('kind', ['form_open', 'form_close']);
+    for (const id of gameIds) {
+      const opened = (cues || [])
+        .filter((c: any) => c.kind === 'form_open' && c.status === 'done' && c.done_at && Number(c.metric?.form_id ?? c.payload?.form_id) === id)
+        .sort((a: any, b: any) => +new Date(b.done_at) - +new Date(a.done_at))[0];
+      if (!opened) continue;
+      const limit = (formMinutes(opened, cues || []) + FORM_GRACE_MIN) * 60000;
+      if (Date.now() - new Date(opened.done_at).getTime() > limit) out.forms.push(...(await closeGameForms([id])));
+    }
+  }
+  const cutoff = new Date(Date.now() - 10 * 60000).toISOString();
+  const { data: stale } = await db.from('polls').select('id').eq('is_active', true).not('countdown_end', 'is', null).lt('countdown_end', cutoff);
+  const pids = (stale || []).map((r: any) => r.id);
+  if (pids.length) { await db.from('polls').update({ is_active: false, countdown_end: null }).in('id', pids); out.polls = pids; }
+  return out;
+}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
-import { claimAndRun } from '../../../lib/lefkiRunner';
+import { claimAndRun, sweepStaleGames } from '../../../lib/lefkiRunner';
 import { safeEqual } from '../../../lib/session';
 
 export const runtime = 'nodejs';
@@ -17,8 +17,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const db = getSupabaseAdmin();
+  // 🛡 Δίχτυ ασφαλείας: τρέχει πάντα, και με κλειστό αυτόματο (ξεχασμένα παιχνίδια κλείνουν μόνα τους)
+  let swept: any = null;
+  try { swept = await sweepStaleGames(); } catch (e: any) { swept = { error: String(e?.message || e) }; }
   const { data: cfg } = await db.from('lefki_config').select('auto_enabled').eq('id', 1).maybeSingle();
-  if (!cfg?.auto_enabled) return NextResponse.json({ auto: false });
+  if (!cfg?.auto_enabled) return NextResponse.json({ auto: false, swept });
 
   const now = Date.now();
   const { data: due } = await db
@@ -39,5 +42,5 @@ export async function GET(req: NextRequest) {
     }
     ran.push({ id: c.id, ...(await claimAndRun(c.id, req.url, 'αυτόματο')) });
   }
-  return NextResponse.json({ auto: true, ran });
+  return NextResponse.json({ auto: true, ran, swept });
 }
