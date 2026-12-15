@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
     if (ch.push) hadd(startIso, 'push', 'ειδοποίηση', { title: t(g.pushTitle) || `🔍 ${name}!`, body: t(g.pushBody) || `Το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου! Άκου τα στοιχεία στον REDIE 969 και τρέξε να το βρεις. Δώρο: ${D}${giver}!` });
     const look = t(g.stickerLook) || 'χρυσό αυτοκόλλητο με το logo του REDIE 969';
     const wantCard = g.ch?.card !== false;
-    const card = (subtitle: string) => wantCard ? { label: '🔍 ΚΥΝΗΓΙ ΘΗΣΑΥΡΟΥ', title: 'Βρες το Golden Sticker!', subtitle, message: `Ψάξε στα μαγαζιά της Καλύμνου: ${look}. Ο πρώτος που θα το βρει κερδίζει ${D}!`, footer: claimHow, duration: 30 } : undefined;
+    const card = (subtitle: string) => wantCard ? { label: '🔍 ΚΥΝΗΓΙ ΘΗΣΑΥΡΟΥ', title: 'Βρες το Golden Sticker!', subtitle, message: `Ψάξε στα μαγαζιά της Καλύμνου: ${look}. Ο πρώτος που θα το βρει κερδίζει ${String(spRow?.prize || 'δώρο')}!`, footer: claimHow, duration: 30 } : undefined;
     if (ch.bubble) hadd(startIso, 'announce_on', 'φουσκαλάκι', { text: `🔍 Κυνήγι θησαυρού! Το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου. Τα στοιχεία στον αέρα.`, card: card('Ξεκινάει τώρα: άκου τα στοιχεία στον REDIE 969') }, false);
     clues.forEach((c, i) => {
       const at = addMin(startIso, every * (i + 1));
