@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
-import { hasBlank } from '../../../lib/lefkiRunner';
+import { hasBlank, executeCue, fillText, sendPushToAll, closeGameForms, Sponsor } from '../../../lib/lefkiRunner';
 import { jsonError, requireAdmin } from '../../../lib/serverAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // 🧩 Φτιάξε παιχνίδι (μόνο owner/admin)
 // POST {action:'create', game}  → χορηγός + φόρμα/ψηφοφορία + όλες οι γραμμές του προγράμματος, μαζί
@@ -47,6 +48,86 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // 🧪 Δοκιμή ενός παιχνιδιού: τρέχει την έναρξη για λίγα δευτερόλεπτα, push ΜΟΝΟ έλεγχος (δεν στέλνεται), μετά επαναφέρει τα πάντα
+  if (b?.action === 'test') {
+    const slot = Number(b.slot);
+    const hold = Math.max(10, Math.min(40, Number(b.seconds) || 30));
+    const { data: cfg } = await db.from('lefki_config').select('auto_enabled').eq('id', 1).maybeSingle();
+    if (cfg?.auto_enabled) return jsonError('Το αυτόματο είναι ανοιχτό: η δοκιμή γίνεται μόνο με κλειστό αυτόματο', 409);
+    const { data: rows } = await db.from('lefki_cues').select('*').eq('slot', slot).order('at', { ascending: true }).order('id', { ascending: true });
+    if (!rows?.length) return jsonError('Δεν βρέθηκε το παιχνίδι', 404);
+    if (rows.some((r: any) => r.status !== 'pending')) return jsonError('Το παιχνίδι έχει ήδη τρέξει: κάνε ↺ πρώτα', 409);
+    const [{ data: polls }, { data: moms }, { data: forms }] = await Promise.all([
+      db.from('polls').select('id').eq('is_active', true),
+      db.from('presence_moments').select('id, end_at').eq('is_active', true),
+      db.from('app_forms').select('id, card').eq('is_active', true),
+    ]);
+    const liveGame = (polls || []).length || (moms || []).some((m: any) => new Date(m.end_at).getTime() > Date.now()) || (forms || []).some((f: any) => f.card?.lefki);
+    if (liveGame) return jsonError('Τρέχει ήδη παιχνίδι στην εφαρμογή: η δοκιμή περιμένει να τελειώσει', 409);
+    const origin = req.url;
+    const { data: sps } = await db.from('lefki_sponsors').select('*');
+    const all = (sps || []) as Sponsor[];
+    // Φωτογραφία πριν τη δοκιμή, για να γυρίσουν όλα ακριβώς όπως ήταν
+    const [{ data: set0 }, { data: chat0 }] = await Promise.all([
+      db.from('settings').select('announcement, announcement_active, announcement_url, announcement_url_active').eq('id', 1).maybeSingle(),
+      db.from('chat_sponsored_messages').select('id').eq('is_active', true),
+    ]);
+    const formsBefore = (forms || []).map((f: any) => f.id);
+    const startedAt = new Date().toISOString();
+    const startCue: any = rows.find((r: any) => ['form_open', 'poll_start', 'moment_start'].includes(r.kind) || r.payload?.hunt_start) || rows[0];
+    const startT = new Date(startCue.at).getTime();
+    const steps: { label: string; ok: boolean; result: string }[] = [];
+    const made: { poll?: number; moment?: string; chat?: number } = {};
+    for (const c of rows as any[]) {
+      const sponsor = c.sponsor_id ? all.find((x) => x.id === c.sponsor_id) || null : null;
+      const phase1 = new Date(c.at).getTime() <= startT;
+      const label = String(c.label || c.kind).replace(/^[^:]*:\s*/, '');
+      try {
+        if (c.kind === 'note' || !phase1) {
+          const texts = Object.values(c.payload || {}).filter((v) => typeof v === 'string').map((v: any) => fillText(v, sponsor, all));
+          if (hasBlank(...texts)) throw new Error('Έχει ακόμα [κενό] στο κείμενο');
+          steps.push({ label, ok: true, result: c.kind === 'note' ? 'Το κείμενο για τον αέρα είναι έτοιμο' : 'Έτοιμο (τρέχει στην ώρα του)' });
+          continue;
+        }
+        if (c.kind === 'push') {
+          const title = fillText(c.payload?.title, sponsor, all).trim(), body = fillText(c.payload?.body, sponsor, all).trim();
+          if (!title || !body || hasBlank(title, body)) throw new Error('Το push έχει κενό ή [κενό]');
+          const j = await sendPushToAll(origin, title, body, true);
+          steps.push({ label, ok: true, result: `ΔΕΝ στάλθηκε (δοκιμή): θα πήγαινε σε ${j?.sent ?? '?'} κινητά · «${title}»` });
+          continue;
+        }
+        const r = await executeCue(c, origin);
+        if (c.kind === 'poll_start') made.poll = Number(c.payload?.poll_id);
+        if (c.kind === 'moment_start') made.moment = r.metric?.moment_id;
+        if (c.kind === 'chat_sponsor_on') made.chat = r.metric?.inserted;
+        steps.push({ label, ok: true, result: r.result });
+      } catch (e: any) {
+        steps.push({ label, ok: false, result: String(e?.message || e) });
+      }
+    }
+    await sleep(hold * 1000);
+    // Επαναφορά
+    try {
+      await closeGameForms();
+      const { data: nowOn } = await db.from('app_forms').select('id').eq('is_active', true);
+      const keep = new Set(formsBefore);
+      const extra = (nowOn || []).map((f: any) => f.id).filter((id: number) => !keep.has(id));
+      if (extra.length) await db.from('app_forms').update({ is_active: false }).in('id', extra);
+      if (formsBefore.length) await db.from('app_forms').update({ is_active: true }).in('id', formsBefore);
+      if (made.poll) { await db.from('polls').update({ is_active: false, countdown_end: null }).eq('id', made.poll); await db.from('poll_votes').delete().eq('poll_id', made.poll).gte('created_at', startedAt); }
+      if (made.moment) await db.from('presence_moments').update({ is_active: false }).eq('id', made.moment);
+      if (made.chat) await db.from('chat_sponsored_messages').update({ is_active: false }).eq('id', made.chat);
+      const ids = (chat0 || []).map((x: any) => x.id);
+      if (ids.length) await db.from('chat_sponsored_messages').update({ is_active: true }).in('id', ids);
+      if (set0) await db.from('settings').update(set0).eq('id', 1);
+      await db.from('app_animations').update({ is_active: false }).eq('type', 'form_card');
+      steps.push({ label: 'Επαναφορά', ok: true, result: 'Όλα γύρισαν όπως ήταν (παιχνίδι, chat, φουσκαλάκι, κάρτα)' });
+    } catch (e: any) {
+      steps.push({ label: 'Επαναφορά', ok: false, result: String(e?.message || e) + ' · πάτα «Σταμάτα τα όλα» στη σελίδα χειριστή' });
+    }
+    return NextResponse.json({ ok: steps.every((x) => x.ok), steps, seconds: hold });
+  }
+
   if (b?.action !== 'create') return jsonError('Unknown action', 400);
   const g = b.game || {};
   const mode = g.mode as Mode;
@@ -62,7 +143,7 @@ export async function POST(req: NextRequest) {
   const ch = { pre: g.ch?.pre !== false, push: g.ch?.push !== false, air: g.ch?.air !== false, chat: g.ch?.chat !== false, bubble: g.ch?.bubble !== false };
 
   // Ό,τι γράφεις εσύ δεν πρέπει να έχει [αγκύλες]: τις αφήνουμε μόνο για [χορηγός] / [δώρο]
-  const userTexts = [name, g.question, g.answer, ...(Array.isArray(g.options) ? g.options : []), g.pushTitle, g.pushBody, g.airStart, g.bubbleText, g.winnerText];
+  const userTexts = [name, g.stickerLook, g.question, g.answer, ...(Array.isArray(g.options) ? g.options : []), g.pushTitle, g.pushBody, g.airStart, g.bubbleText, g.winnerText];
   if (userTexts.some((x) => typeof x === 'string' && /\[(?!χορηγός\]|δώρο\])[^\]]+\]/i.test(x))) return jsonError('Κάποιο κείμενο έχει ακόμα [κενό]. Συμπλήρωσέ το.', 400);
 
   const options: string[] = (Array.isArray(g.options) ? g.options : []).map(t).filter(Boolean).slice(0, 4);
@@ -133,11 +214,14 @@ export async function POST(req: NextRequest) {
     if (ch.pre) hadd(addMin(startIso, -5), 'note', 'προαναγγελία', { game: name, text: `🎙️ Πες στον αέρα: «Σε 5 λεπτά ξεκινάει το ${name}! Ετοιμαστείτε να ψάξετε στα μαγαζιά της Καλύμνου. Δώρο: ${D}${giver}!»` });
     hadd(startIso, 'note', 'ΞΕΚΙΝΑ', { game: name, hunt_start: true, clues: clues.length, minutes: total, text: `🎙️ Πες στον αέρα: «Ξεκινάει το ${name}! Σε ένα μαγαζί της Καλύμνου κρύβεται το Golden Sticker. Κάθε ${every} λεπτά λέμε ένα στοιχείο. ${claimHow} Δώρο: ${D}${giver}!»` });
     if (ch.push) hadd(startIso, 'push', 'ειδοποίηση', { title: t(g.pushTitle) || `🔍 ${name}!`, body: t(g.pushBody) || `Το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου! Άκου τα στοιχεία στον REDIE 969 και τρέξε να το βρεις. Δώρο: ${D}${giver}!` });
-    if (ch.bubble) hadd(startIso, 'announce_on', 'φουσκαλάκι', { text: `🔍 ${name}: το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου! Τα στοιχεία στον αέρα.` }, false);
+    const look = t(g.stickerLook) || 'χρυσό αυτοκόλλητο με το logo του REDIE 969';
+    const wantCard = g.ch?.card !== false;
+    const card = (subtitle: string) => wantCard ? { label: '🔍 ΚΥΝΗΓΙ ΘΗΣΑΥΡΟΥ', title: 'Βρες το Golden Sticker!', subtitle, message: `Ψάξε στα μαγαζιά της Καλύμνου: ${look}. Ο πρώτος που θα το βρει κερδίζει ${D}!`, footer: claimHow, duration: 30 } : undefined;
+    if (ch.bubble) hadd(startIso, 'announce_on', 'φουσκαλάκι', { text: `🔍 Κυνήγι θησαυρού! Το Golden Sticker κρύβεται σε μαγαζί της Καλύμνου. Τα στοιχεία στον αέρα.`, card: card('Ξεκινάει τώρα: άκου τα στοιχεία στον REDIE 969') }, false);
     clues.forEach((c, i) => {
       const at = addMin(startIso, every * (i + 1));
       hadd(at, 'note', `στοιχείο ${i + 1}`, { text: `🎙️ Πες στον αέρα: «${name}, στοιχείο ${i + 1}: ${c}»` });
-      if (ch.bubble) hadd(at, 'announce_on', `φουσκαλάκι στοιχείο ${i + 1}`, { text: `🔍 Στοιχείο ${i + 1}: ${c}` }, false);
+      if (ch.bubble) hadd(at, 'announce_on', `φουσκαλάκι στοιχείο ${i + 1}`, { text: `🔍 Στοιχείο ${i + 1}: ${c}`, card: card(`Στοιχείο ${i + 1}: ${c}`) }, false);
       if (ch.push && pushEach) hadd(at, 'push', `ειδοποίηση στοιχείο ${i + 1}`, { title: `🔍 Στοιχείο ${i + 1}!`, body: c });
     });
     const endAt = addMin(startIso, total);

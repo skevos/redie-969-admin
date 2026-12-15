@@ -50,6 +50,28 @@ export default function Builder() {
   const [place, setPlace] = useState('');
   const [claimHow, setClaimHow] = useState('Όποιος το βρει, πάρει τηλέφωνο στο studio του REDIE 969!');
   const [pushEach, setPushEach] = useState(false);
+  const [stickerLook, setStickerLook] = useState('χρυσό στρογγυλό αυτοκόλλητο με το logo του REDIE 969');
+  const [huntCard, setHuntCard] = useState(true);
+  // 🧪 Δοκιμή παιχνιδιού
+  const [testAsk, setTestAsk] = useState<number | null>(null);
+  const [testing, setTesting] = useState<{ slot: number; name: string; until: number } | null>(null);
+  const [testRes, setTestRes] = useState<{ name: string; ok: boolean; steps: { label: string; ok: boolean; result: string }[] } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { if (!testing) return; const t = setInterval(() => setTick((x) => x + 1), 500); return () => clearInterval(t); }, [testing]);
+  async function runTest(slot: number, gname: string) {
+    if (testing) return;
+    if (testAsk !== slot) { setTestAsk(slot); return; }
+    setTestAsk(null); setTestRes(null);
+    const seconds = 30;
+    setTesting({ slot, name: gname, until: Date.now() + seconds * 1000 + 4000 });
+    try {
+      const r = await fetch('/api/lefki/builder', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test', slot, seconds }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) setTestRes({ name: gname, ok: false, steps: [{ label: 'Δοκιμή', ok: false, result: j.error || 'Δεν έγινε' }] });
+      else setTestRes({ name: gname, ok: j.ok, steps: j.steps || [] });
+    } catch { setTestRes({ name: gname, ok: false, steps: [{ label: 'Δοκιμή', ok: false, result: 'Χάθηκε η σύνδεση: πάτα «Σταμάτα τα όλα» για σιγουριά' }] }); }
+    finally { setTesting(null); load(); }
+  }
   const [ch, setCh] = useState({ pre: true, push: true, air: true, chat: true, bubble: true });
   const [pushTitle, setPushTitle] = useState('');
   const [pushBody, setPushBody] = useState('');
@@ -137,7 +159,7 @@ export default function Builder() {
     if (ch.pre) preview.push({ t: at(-5), icon: '🎙️', what: `Ηχεία: «Σε 5 λεπτά ξεκινάει το ${name}!»` });
     preview.push({ t: at(0), icon: '🔍', what: `Ηχεία: «Ξεκινάει! Σε ένα μαγαζί κρύβεται το Golden Sticker… ${claimHow}»` });
     if (ch.push) preview.push({ t: at(0), icon: '🔔', what: `Push σε όλα τα κινητά: «🔍 ${name}!»` });
-    if (ch.bubble) preview.push({ t: at(0), icon: '📢', what: 'Φουσκαλάκι: «το Golden Sticker κρύβεται σε μαγαζί…»' });
+    if (ch.bubble) preview.push({ t: at(0), icon: '📢', what: `Φουσκαλάκι: «το Golden Sticker κρύβεται σε μαγαζί…»${huntCard ? ' + 🃏 χρυσή κάρτα «Βρες το Golden Sticker!»' : ''}` });
     cl.forEach((c, i) => preview.push({ t: at(every * (i + 1)), icon: '🧩', what: `Στοιχείο ${i + 1} στον αέρα${ch.bubble ? ' + φουσκαλάκι' : ''}${ch.push && pushEach ? ' + push' : ''}: «${c}»` }));
     preview.push({ t: at(every * (cl.length + 1)), icon: '🏁', what: `Αν δεν βρέθηκε: ο χειριστής λέει ότι ήταν στο «${place || '…'}» (το βλέπει μόνο αυτός)` });
     if (ch.bubble) preview.push({ t: at(every * (cl.length + 1) + 10), icon: '📢', what: 'Φουσκαλάκι: πίσω η γενική ανακοίνωση' });
@@ -158,8 +180,8 @@ export default function Builder() {
   async function create() {
     setMsg(null);
     const options = opts.map((o) => o.trim()).filter(Boolean);
-    const game: any = { mode, name: name.trim(), time, minutes, question: question.trim(), options, answer: answer.trim(), winners, ch, pushTitle: pushTitle.trim(), pushBody: pushBody.trim(), bubbleText: bubbleText.trim(), winnerText: winnerText.trim(), clues: clues.map((c) => c.trim()).filter(Boolean), every, place: place.trim(), claimHow: claimHow.trim() };
-    if (mode === 'hunt') game.ch = { ...ch, pushEach };
+    const game: any = { mode, name: name.trim(), time, minutes, question: question.trim(), options, answer: answer.trim(), winners, ch, pushTitle: pushTitle.trim(), pushBody: pushBody.trim(), bubbleText: bubbleText.trim(), winnerText: winnerText.trim(), clues: clues.map((c) => c.trim()).filter(Boolean), every, place: place.trim(), claimHow: claimHow.trim(), stickerLook: stickerLook.trim() };
+    if (mode === 'hunt') game.ch = { ...ch, pushEach, card: huntCard };
     setBusy(true);
     try {
       if (spId === 'new') game.sponsor = sp;
@@ -292,6 +314,12 @@ export default function Builder() {
                 </div>
                 <span style={lab}>ΤΙ ΚΑΝΕΙ ΟΠΟΙΟΣ ΤΟ ΒΡΕΙ</span>
                 <input style={input} value={claimHow} onChange={(e) => setClaimHow(e.target.value)} />
+                <span style={lab}>✨ ΠΩΣ ΕΙΝΑΙ ΤΟ GOLDEN STICKER (το γράφει η κάρτα)</span>
+                <input style={input} value={stickerLook} onChange={(e) => setStickerLook(e.target.value)} />
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontWeight: 700 }}>
+                  <input type="checkbox" checked={huntCard} onChange={(e) => setHuntCard(e.target.checked)} style={{ width: 18, height: 18 }} />
+                  🃏 Χρυσή κάρτα στην εφαρμογή στην αρχή και σε κάθε στοιχείο (30″)
+                </label>
                 <div style={{ color: C.dim, fontSize: 12, marginTop: 4 }}>Το κυνήγι τρέχει παράλληλα με τα άλλα παιχνίδια. Αν το μαγαζί που το κρύβει είναι και ο χορηγός, το όνομά του δεν λέγεται πριν βρεθεί.</div>
               </>
             )}
@@ -341,6 +369,22 @@ export default function Builder() {
             <button disabled={busy || !!clash} onClick={create} style={btn(clash ? '#e5e7eb' : C.green, clash ? '#6b7280' : 'white', { width: '100%', marginTop: 12, fontSize: 18, padding: 16 })}>{busy ? '…' : '✅ Φτιάξε το παιχνίδι'}</button>
           </div>
 
+          {(testing || testRes || testAsk !== null) && (
+            <div style={{ ...card, borderColor: testing ? '#7c3aed' : testRes ? (testRes.ok ? C.green : C.red) : '#7c3aed', borderWidth: 2 }}>
+              <h2 style={h2}>🧪 Δοκιμή παιχνιδιού</h2>
+              {testAsk !== null && !testing && <div style={{ color: C.dim, fontSize: 14 }}>Πάτα ξανά το 🧪 για να ξεκινήσει. Το παιχνίδι θα φανεί <b>30″</b> στην εφαρμογή (σε όσους την έχουν ανοιχτή), <b>push δεν στέλνεται</b> (μόνο έλεγχος) και μετά όλα γυρίζουν όπως ήταν. Άνοιξε την εφαρμογή στο κινητό σου!</div>}
+              {testing && <div style={{ fontSize: 16, fontWeight: 800 }}>⏳ Τρέχει: {testing.name} · δες το στο κινητό σου… {Math.max(0, Math.ceil((testing.until - Date.now()) / 1000))}″<span style={{ display: 'none' }}>{tick}</span></div>}
+              {testRes && (
+                <>
+                  <div style={{ fontWeight: 900, marginBottom: 6, color: testRes.ok ? '#166534' : '#b91c1c' }}>{testRes.ok ? '✅ Όλα δούλεψαν' : '⚠️ Κάτι θέλει διόρθωση'} · {testRes.name}</div>
+                  <div style={{ display: 'grid', gap: 4 }}>
+                    {testRes.steps.map((x, i) => <div key={i} style={{ fontSize: 13, padding: '6px 8px', borderRadius: 8, background: x.ok ? '#ecfdf5' : '#fef2f2' }}>{x.ok ? '✅' : '❌'} <b>{x.label}</b> · {x.result}</div>)}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <div style={card}>
             <h2 style={h2}>📅 Τα παιχνίδια της βραδιάς ({games.length})</h2>
             <div style={{ display: 'grid', gap: 6 }}>
@@ -352,6 +396,7 @@ export default function Builder() {
                     <span style={{ fontWeight: 900, width: 44 }}>{hhmm(g.at)}</span>
                     <span>{icon}</span>
                     <span style={{ flex: 1, minWidth: 0 }}><b>{g.cue.payload?.game}</b> <span style={{ color: C.dim, fontSize: 13 }}>· {g.cue.sponsor_name || (g.slot === 6 ? 'όλοι οι χορηγοί' : '⚠️ χωρίς χορηγό')}</span></span>
+                    {!started && <button disabled={!!testing} onClick={() => runTest(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Δοκιμή" style={btn(testAsk === g.slot ? '#7c3aed' : '#f5f3ff', testAsk === g.slot ? 'white' : '#6d28d9', { padding: '6px 10px' })}>{testAsk === g.slot ? 'Πάτα ξανά 🧪' : '🧪'}</button>}
                     {!started && <button onClick={() => remove(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Σβήσιμο" style={btn(delAsk === g.slot ? C.red : '#fee2e2', delAsk === g.slot ? 'white' : '#b91c1c', { padding: '6px 10px' })}>{delAsk === g.slot ? 'Σίγουρα; 🗑' : '🗑'}</button>}
                   </div>
                 );

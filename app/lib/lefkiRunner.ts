@@ -38,11 +38,11 @@ export function goLink(origin: string, sponsor: Sponsor | null): string | null {
   return new URL(`/go/${sponsor.id}`, origin).toString();
 }
 
-async function sendPushToAll(origin: string, title: string, body: string) {
+export async function sendPushToAll(origin: string, title: string, body: string, dryRun = false) {
   const r = await fetch(new URL('/api/send-notification', origin), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-internal-secret': process.env.SESSION_SECRET || '' },
-    body: JSON.stringify({ toAll: true, title, body }),
+    body: JSON.stringify({ toAll: true, title, body, dryRun }),
   });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error || `push HTTP ${r.status}`);
@@ -220,6 +220,15 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const link = goLink(origin, sponsor);
       const { error } = await db.from('settings').update({ announcement: text, announcement_active: true, announcement_url: link, announcement_url_active: !!link }).eq('id', 1);
       if (error) throw new Error(error.message);
+      // 🃏 Κάρτα σε όλα τα κινητά (π.χ. Κυνήγι θησαυρού): φαίνεται για λίγα δευτερόλεπτα πάνω από την εφαρμογή
+      if (p.card && typeof p.card === 'object') {
+        const c: any = {};
+        for (const k of ['label', 'title', 'subtitle', 'message', 'footer']) c[k] = fillText(String(p.card[k] || ''), sponsor, all).trim();
+        if (hasBlank(c.label, c.title, c.subtitle, c.message, c.footer)) throw new Error('Η κάρτα έχει ακόμα [κενό]');
+        const settings = { ...c, colors: Array.isArray(p.card.colors) ? p.card.colors : ['#8a6d00', '#f5c400'], text: p.card.text || '#ffffff', duration: Number(p.card.duration) || 30, started_at: new Date().toISOString() };
+        await db.from('app_animations').update({ is_active: true, settings }).eq('type', 'form_card');
+        return { result: 'Η ανακοίνωση φαίνεται + κάρτα στα κινητά', metric };
+      }
       return { result: 'Η ανακοίνωση φαίνεται', metric };
     }
 
