@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (b?.action === 'reset') {
-    const { error } = await db.from('lefki_cues').update({ status: 'pending', result: null, done_at: null, run_by: null }).eq('id', Number(b.id));
+    const { error } = await db.from('lefki_cues').update({ status: 'pending', result: null, done_at: null, run_by: null, metric: null }).eq('id', Number(b.id));
     if (error) return jsonError(error.message, 500);
     return NextResponse.json({ ok: true });
   }
