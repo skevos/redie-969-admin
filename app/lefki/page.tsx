@@ -203,6 +203,15 @@ export default function LefkiPage() {
   const [pushConfirm, setPushConfirm] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushLockUntil, setPushLockUntil] = useState(0);
+  // 📍 Σε ποιους πάει το push (προεπιλογή: Κάλυμνος + όσοι δεν ξέρουμε πού είναι)
+  const [pushArea, setPushArea] = useState<'kalymnos' | 'kalymnos_only' | 'all'>('kalymnos');
+  const [areaCounts, setAreaCounts] = useState<{ kalymnos: number; kalymnos_only: number; all: number } | null>(null);
+  useEffect(() => { fetch('/api/send-notification?counts=1', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => j && setAreaCounts(j)).catch(() => {}); }, []);
+  const AREAS: { k: 'kalymnos' | 'kalymnos_only' | 'all'; label: string }[] = [
+    { k: 'kalymnos', label: '📍 Κάλυμνος (+ άγνωστοι)' },
+    { k: 'kalymnos_only', label: '🏝 Μόνο σίγουρα Κάλυμνος' },
+    { k: 'all', label: '🌍 Όλοι (και εξωτερικό)' },
+  ];
   const lockLeft = Math.max(0, Math.ceil((pushLockUntil - now) / 1000));
 
   async function sendPush() {
@@ -211,7 +220,7 @@ export default function LefkiPage() {
     try {
       const r = await fetch('/api/send-notification', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toAll: true, title: pushTitle.trim(), body: pushBody.trim() }),
+        body: JSON.stringify({ toAll: true, area: pushArea, title: pushTitle.trim(), body: pushBody.trim() }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { say('Δεν στάλθηκε: ' + (j?.error || r.status), true); return; }
@@ -701,17 +710,24 @@ export default function LefkiPage() {
               </div>
               <input style={{ ...input, marginBottom: 8 }} placeholder="Τίτλος" value={pushTitle} onChange={(e) => setPushTitle(e.target.value)} maxLength={60} />
               <textarea style={{ ...input, minHeight: 80, marginBottom: 10, resize: 'vertical' }} placeholder="Μήνυμα" value={pushBody} onChange={(e) => setPushBody(e.target.value)} maxLength={180} />
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                {AREAS.map((a) => (
+                  <button key={a.k} onClick={() => setPushArea(a.k)} style={btn(pushArea === a.k ? C.blue : '#f3f4f6', { padding: '6px 10px', fontSize: 13 })}>
+                    {a.label}{areaCounts ? ` · ${areaCounts[a.k]}` : ''}
+                  </button>
+                ))}
+              </div>
               {!pushConfirm ? (
                 <button
                   disabled={!pushTitle.trim() || !pushBody.trim() || lockLeft > 0}
                   onClick={() => setPushConfirm(true)}
                   style={btn(lockLeft > 0 || !pushTitle.trim() || !pushBody.trim() ? '#e5e7eb' : C.red, { width: '100%' })}
                 >
-                  {lockLeft > 0 ? `Περίμενε ${lockLeft}″ για την επόμενη` : '🚀 Αποστολή σε όλους'}
+                  {lockLeft > 0 ? `Περίμενε ${lockLeft}″ για την επόμενη` : `🚀 Αποστολή${areaCounts ? ` σε ${areaCounts[pushArea]} κινητά` : ''}`}
                 </button>
               ) : (
                 <div style={{ background: '#fef2f2', border: `1px solid ${C.red}`, borderRadius: 12, padding: 12 }}>
-                  <div style={{ fontWeight: 800, marginBottom: 6 }}>Σίγουρα; Θα το πάρουν ΟΛΑ τα κινητά:</div>
+                  <div style={{ fontWeight: 800, marginBottom: 6 }}>Σίγουρα; Θα το πάρουν {pushArea === 'all' ? 'ΟΛΑ τα κινητά' : pushArea === 'kalymnos_only' ? 'μόνο τα κινητά της Καλύμνου' : 'τα κινητά της Καλύμνου (+ όσα δεν ξέρουμε πού είναι)'}{areaCounts ? ` (${areaCounts[pushArea]})` : ''}:</div>
                   <div style={{ fontWeight: 800 }}>{pushTitle}</div>
                   <div style={{ color: C.dim, marginBottom: 10 }}>{pushBody}</div>
                   <div style={{ display: 'flex', gap: 10 }}>

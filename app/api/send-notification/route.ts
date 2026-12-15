@@ -4,6 +4,25 @@ import { getSupabaseAdmin } from '../../lib/supabaseAdmin';
 
 export const maxDuration = 60;
 
+// 📍 Πού στέλνουμε: 'kalymnos' (προεπιλογή) = Κάλυμνος + κινητά χωρίς γνωστή τοποθεσία,
+// 'kalymnos_only' = μόνο όσα ξέρουμε ότι είναι στην Κάλυμνο, 'all' = όλοι (και εξωτερικό)
+type Area = 'kalymnos' | 'kalymnos_only' | 'all';
+const norm = (s: any) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const KAL = /καλυμν|kalymn|kalimn|χωριο|chorio|horio|πανορμ|panorm|μυρτι|myrti|mirti|ποθια|pothi|pothaia|βαθυ|vathy|vathi|μασουρ|masour|εμπορει|empori|τελενδ|telend|βοθυν|vothyn|vothin|σκαλια|skalia|καντουν|kantoun|αγια μαρινα καλ/;
+function tokenArea(city: any, region: any): 'kal' | 'unknown' | 'other' {
+  const c = norm(city), r = norm(region);
+  if (!c) return 'unknown';
+  if (KAL.test(c)) return 'kal';
+  // Το Άργος είναι και χωριό της Καλύμνου: μόνο αν είναι στο Νότιο Αιγαίο ή χωρίς περιοχή
+  if (/^(αργος|argos)$/.test(c) && (!r || /αιγαι|aegean/.test(r))) return 'kal';
+  return 'other';
+}
+function inArea(a: Area, city: any, region: any) {
+  if (a === 'all') return true;
+  const t = tokenArea(city, region);
+  return a === 'kalymnos_only' ? t === 'kal' : t !== 'other';
+}
+
 export async function POST(request: NextRequest) {
   // Defensive auth (the proxy also enforces this): admin cookie or internal secret header.
   const secret = getSessionSecret();
@@ -15,7 +34,8 @@ export async function POST(request: NextRequest) {
     }
   }
   try {
-    const { title, body, token, tokens, toAll, dryRun } = await request.json();
+    const { title, body, token, tokens, toAll, dryRun, area: areaIn } = await request.json();
+    const area: Area = areaIn === 'all' || areaIn === 'kalymnos_only' ? areaIn : 'kalymnos';
     // dryRun: η Google ελέγχει κάθε token χωρίς να φτάσει ειδοποίηση σε κανένα κινητό (δοκιμή ταχύτητας)
 
     const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -43,9 +63,9 @@ export async function POST(request: NextRequest) {
       const admin = getSupabaseAdmin();
       tokenList = [];
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await admin.from('fcm_tokens').select('token').range(from, from + 999);
+        const { data, error } = await admin.from('fcm_tokens').select('token, city, region').range(from, from + 999);
         if (error) return NextResponse.json({ error: 'fcm_tokens: ' + error.message }, { status: 500 });
-        tokenList.push(...(data || []).map((r: any) => r.token));
+        tokenList.push(...(data || []).filter((r: any) => inArea(area, r.city, r.region)).map((r: any) => r.token));
         if (!data || data.length < 1000) break;
       }
     }
@@ -155,6 +175,7 @@ export async function POST(request: NextRequest) {
       failed: results.filter(r => !r.success).length,
       total: results.length,
       dryRun: !!dryRun,
+      area: toAll ? area : undefined,
       elapsedMs,
       invalidTokens,
       firstError,
@@ -232,13 +253,28 @@ async function getAccessToken(jwt: string) {
 // GET = ΜΟΝΟ δοκιμή (dry-run) σε όλους: η Google ελέγχει τα tokens, δεν φτάνει τίποτα σε κινητό.
 // Ανοίγει από τον browser: /api/send-notification?dryRun=1 (χρειάζεται admin login).
 export async function GET(request: NextRequest) {
+  // ?counts=1 → πόσα κινητά ανά περιοχή (για τη φόρμα push)
+  if (request.nextUrl.searchParams.get('counts') === '1') {
+    const secret = getSessionSecret();
+    const session = secret ? await verifySessionToken(request.cookies.get(ADMIN_COOKIE)?.value) : null;
+    if (secret && !(session && session.kind === 'admin')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const admin = getSupabaseAdmin();
+    const c = { kal: 0, unknown: 0, other: 0 };
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from('fcm_tokens').select('city, region').range(from, from + 999);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      for (const r of data || []) c[tokenArea((r as any).city, (r as any).region)]++;
+      if (!data || data.length < 1000) break;
+    }
+    return NextResponse.json({ kalymnos_only: c.kal, kalymnos: c.kal + c.unknown, all: c.kal + c.unknown + c.other, unknown: c.unknown, other: c.other });
+  }
   if (request.nextUrl.searchParams.get('dryRun') !== '1') {
     return NextResponse.json({ error: 'Only ?dryRun=1 is allowed with GET' }, { status: 400 });
   }
   const fake = new NextRequest(request.url, {
     method: 'POST',
     headers: request.headers,
-    body: JSON.stringify({ toAll: true, dryRun: true, title: 'ΔΟΚΙΜΗ', body: 'ΔΟΚΙΜΗ (dry-run)' }),
+    body: JSON.stringify({ toAll: true, dryRun: true, title: 'ΔΟΚΙΜΗ', body: 'ΔΟΚΙΜΗ (dry-run)', area: request.nextUrl.searchParams.get('area') || undefined }),
   });
   const res = await POST(fake);
   const j = await res.json();
