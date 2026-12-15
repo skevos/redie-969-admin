@@ -35,7 +35,8 @@ export async function POST(request: NextRequest) {
   }
   try {
     const { title, body, token, tokens, toAll, dryRun, area: areaIn } = await request.json();
-    const area: Area = areaIn === 'all' || areaIn === 'kalymnos_only' ? areaIn : 'kalymnos';
+    // Προεπιλογή: σε ΟΛΟΥΣ όσους έχουν την εφαρμογή (η Κάλυμνος μόνο αν ζητηθεί ρητά)
+    const area: Area = areaIn === 'kalymnos' || areaIn === 'kalymnos_only' ? areaIn : 'all';
     // dryRun: η Google ελέγχει κάθε token χωρίς να φτάσει ειδοποίηση σε κανένα κινητό (δοκιμή ταχύτητας)
 
     const projectId = process.env.FIREBASE_PROJECT_ID;

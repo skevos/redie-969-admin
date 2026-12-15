@@ -204,13 +204,13 @@ export default function LefkiPage() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushLockUntil, setPushLockUntil] = useState(0);
   // 📍 Σε ποιους πάει το push (προεπιλογή: Κάλυμνος + όσοι δεν ξέρουμε πού είναι)
-  const [pushArea, setPushArea] = useState<'kalymnos' | 'kalymnos_only' | 'all'>('kalymnos');
+  const [pushArea, setPushArea] = useState<'kalymnos' | 'kalymnos_only' | 'all'>('all');
   const [areaCounts, setAreaCounts] = useState<{ kalymnos: number; kalymnos_only: number; all: number } | null>(null);
   useEffect(() => { fetch('/api/send-notification?counts=1', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => j && setAreaCounts(j)).catch(() => {}); }, []);
   const AREAS: { k: 'kalymnos' | 'kalymnos_only' | 'all'; label: string }[] = [
+    { k: 'all', label: '🌍 Όλοι' },
     { k: 'kalymnos', label: '📍 Κάλυμνος (+ άγνωστοι)' },
     { k: 'kalymnos_only', label: '🏝 Μόνο σίγουρα Κάλυμνος' },
-    { k: 'all', label: '🌍 Όλοι (και εξωτερικό)' },
   ];
   const lockLeft = Math.max(0, Math.ceil((pushLockUntil - now) / 1000));
 
