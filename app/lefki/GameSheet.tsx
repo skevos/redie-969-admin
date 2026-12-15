@@ -26,13 +26,13 @@ function channel(c: Cue): { icon: string; where: string } {
   return { icon: '🎙️', where: 'Ηχεία: ο παρουσιαστής λέει το όνομά του' };
 }
 
-export default function GameSheet({ slot, cues, sponsors, onClose }: { slot: number; cues: Cue[]; sponsors: Sp[]; onClose: () => void }) {
+export default function GameSheet({ slot, final, cues, sponsors, onClose }: { slot: number; final?: boolean; cues: Cue[]; sponsors: Sp[]; onClose: () => void }) {
   const rows = cues.filter((c) => c.slot === slot).sort((a, b) => +new Date(a.at) - +new Date(b.at) || a.id - b.id);
   const start = rows.find((c) => ['poll_start', 'form_open', 'moment_start'].includes(c.kind));
   const game = String(start?.payload?.game || rows.find((c) => c.payload?.game)?.payload?.game || 'Παιχνίδι');
   const sid = rows.find((c) => c.sponsor_id)?.sponsor_id ?? null;
   const sp = sid ? sponsors.find((x) => x.id === sid) || null : null;
-  const isFinal = slot === 6;
+  const isFinal = final ?? slot === 6;
 
   // 🔴 Ζωντανός έλεγχος: τι φαίνεται ΤΩΡΑ στην εφαρμογή για αυτό το παιχνίδι
   const [live, setLive] = useState<{ game: boolean | null; gameSponsor: boolean | null; link: boolean | null; chat: boolean | null }>({ game: null, gameSponsor: null, link: null, chat: null });

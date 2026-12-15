@@ -11,11 +11,12 @@ const input: React.CSSProperties = { width: '100%', padding: '12px 14px', border
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.label || ''))?.value || '';
 
-export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[]; sponsorId?: number | null; sponsorHasLink?: boolean };
+export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[]; sponsorId?: number | null; sponsorHasLink?: boolean; answer?: string | null; winnerText?: string | null };
 
 export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean> }) {
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [target, setTarget] = useState('');
+  // Η σωστή απάντηση μπαίνει από πριν, αν τη γράψαμε όταν φτιάξαμε το παιχνίδι
+  const [target, setTarget] = useState(g.mode === 'word' || g.mode === 'number' ? String(g.answer || '') : '');
   const [winner, setWinner] = useState<Entry | null>(null);
   // Πού είναι η απάντηση: «Η μυστική λέξη» ή «Η απάντησή σου»
   const ansRe = g.mode === 'quiz' ? /απάντ/i : /λέξη/i;
@@ -65,7 +66,10 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
     const first = (pick(w, /όνομα/i) || '').trim().split(/\s+/)[0] || 'Νικητής';
     const digits = (pick(w, /τηλ/i) || '').replace(/\D/g, '');
     const tail = digits.length >= 2 ? ` ···${digits.slice(-2)}` : '';
-    const text = `🏆 Νικητής ${g.game}: ${first}${tail}${g.prize ? ` · κερδίζει ${g.prize}` : ''}${g.sponsor ? ` από ${g.sponsor}` : ''}! Κάνε screenshot και δείξ’ το στο μαγαζί.`;
+    const custom = String(g.winnerText || '').trim();
+    const text = custom
+      ? custom.replace(/\{όνομα\}/g, `${first}${tail}`).replace(/\{δώρο\}/g, g.prize || '').replace(/\{χορηγός\}/g, g.sponsor || '').replace(/\{παιχνίδι\}/g, g.game)
+      : `🏆 Νικητής ${g.game}: ${first}${tail}${g.prize ? ` · κερδίζει ${g.prize}` : ''}${g.sponsor ? ` από ${g.sponsor}` : ''}! Κάνε screenshot και δείξ’ το στο μαγαζί.`;
     if (!(await ask(`Δείχνω σε ΟΛΟΥΣ στην εφαρμογή:\n\n${text}`))) return;
     // Πατώντας το φουσκαλάκι → σελίδα του χορηγού (μετράει και το κλικ)
     const link = g.sponsorId && g.sponsorHasLink ? `${window.location.origin}/go/${g.sponsorId}` : null;

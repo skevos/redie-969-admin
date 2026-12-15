@@ -1,0 +1,201 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
+import { hasBlank } from '../../../lib/lefkiRunner';
+import { jsonError, requireAdmin } from '../../../lib/serverAuth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+// 🧩 Φτιάξε παιχνίδι (μόνο owner/admin)
+// POST {action:'create', game}  → χορηγός + φόρμα/ψηφοφορία + όλες οι γραμμές του προγράμματος, μαζί
+// POST {action:'delete', slot}  → σβήνει ένα παιχνίδι που δεν έχει ξεκινήσει (γραμμές + φόρμα/ψηφοφορία του)
+
+type Mode = 'quiz' | 'word' | 'number' | 'raffle' | 'poll' | 'moment';
+const MODES: Mode[] = ['quiz', 'word', 'number', 'raffle', 'poll', 'moment'];
+const GAME_KINDS = ['form_open', 'poll_start', 'moment_start'];
+const PERSON_FIELDS = [
+  { id: 'n', type: 'text', label: 'Όνομα', required: true, placeholder: 'Το όνομά σου' },
+  { id: 'p', type: 'number', label: 'Τηλέφωνο', required: true, placeholder: 'Για να σε πάρουμε αν κερδίσεις' },
+];
+const ATHENS = '+02:00'; // Δεκέμβριος: ώρα Ελλάδας = UTC+2
+
+const t = (v: any) => String(v ?? '').trim();
+const addMin = (iso: string, m: number) => new Date(new Date(iso).getTime() + m * 60000).toISOString();
+const hm = (iso: string) => new Date(iso).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Athens' });
+
+export async function POST(req: NextRequest) {
+  const s = await requireAdmin(req);
+  if (s instanceof NextResponse) return s;
+  if (s.role !== 'owner' && s.role !== 'admin') return jsonError('Μόνο owner/admin φτιάχνουν παιχνίδια', 403);
+  let b: any;
+  try { b = await req.json(); } catch { return jsonError('Bad JSON', 400); }
+  const db = getSupabaseAdmin();
+
+  if (b?.action === 'delete') {
+    const slot = Number(b.slot);
+    if (!slot) return jsonError('Bad slot', 400);
+    const { data: rows } = await db.from('lefki_cues').select('id, kind, status, payload').eq('slot', slot);
+    if (!rows?.length) return jsonError('Δεν βρέθηκε το παιχνίδι', 404);
+    if (rows.some((r: any) => r.status !== 'pending')) return jsonError('Το παιχνίδι έχει ήδη ξεκινήσει: σβήσ’ το από το πρόγραμμα γραμμή-γραμμή ή κάνε ↺ πρώτα', 409);
+    const start: any = rows.find((r: any) => GAME_KINDS.includes(r.kind));
+    await db.from('lefki_cues').delete().eq('slot', slot);
+    if (start?.payload?.builder) {
+      if (start.kind === 'form_open' && start.payload.form_id) await db.from('app_forms').delete().eq('id', Number(start.payload.form_id)).eq('is_active', false);
+      if (start.kind === 'poll_start' && start.payload.poll_id) await db.from('polls').delete().eq('id', Number(start.payload.poll_id)).eq('is_active', false);
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b?.action !== 'create') return jsonError('Unknown action', 400);
+  const g = b.game || {};
+  const mode = g.mode as Mode;
+  if (!MODES.includes(mode)) return jsonError('Διάλεξε είδος παιχνιδιού', 400);
+  const name = t(g.name);
+  if (!name) return jsonError('Γράψε όνομα παιχνιδιού', 400);
+  const minutes = Math.max(2, Math.min(30, Number(g.minutes) || 10));
+  const date = t(g.date) || '2026-12-18';
+  const time = t(g.time);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(time)) return jsonError('Βάλε σωστή ώρα (π.χ. 19:30)', 400);
+  const startIso = new Date(`${date}T${time.padStart(5, '0')}:00${ATHENS}`).toISOString();
+  if (isNaN(new Date(startIso).getTime())) return jsonError('Λάθος ώρα', 400);
+  const ch = { pre: g.ch?.pre !== false, push: g.ch?.push !== false, air: g.ch?.air !== false, chat: g.ch?.chat !== false, bubble: g.ch?.bubble !== false };
+
+  // Ό,τι γράφεις εσύ δεν πρέπει να έχει [αγκύλες]: τις αφήνουμε μόνο για [χορηγός] / [δώρο]
+  const userTexts = [name, g.question, g.answer, ...(Array.isArray(g.options) ? g.options : []), g.pushTitle, g.pushBody, g.airStart, g.bubbleText, g.winnerText];
+  if (userTexts.some((x) => typeof x === 'string' && /\[(?!χορηγός\]|δώρο\])[^\]]+\]/i.test(x))) return jsonError('Κάποιο κείμενο έχει ακόμα [κενό]. Συμπλήρωσέ το.', 400);
+
+  const options: string[] = (Array.isArray(g.options) ? g.options : []).map(t).filter(Boolean).slice(0, 4);
+  const question = t(g.question);
+  const answer = t(g.answer);
+  if ((mode === 'quiz' || mode === 'poll') && (!question || options.length < 2)) return jsonError('Γράψε την ερώτηση και τουλάχιστον 2 απαντήσεις', 400);
+  if (mode === 'quiz' && (!answer || !options.includes(answer))) return jsonError('Διάλεξε ποια απάντηση είναι η σωστή', 400);
+  if (mode === 'word' && !answer) return jsonError('Γράψε τη μυστική λέξη', 400);
+  if (mode === 'number' && (!question || !answer || isNaN(Number(answer.replace(',', '.'))))) return jsonError('Γράψε την ερώτηση και τον σωστό αριθμό', 400);
+  const winners = Math.max(1, Math.min(500, Number(g.winners) || 10));
+
+  // Χορηγός: υπάρχων ή καινούριος
+  let sponsorId: number | null = Number(g.sponsor_id) || null;
+  if (!sponsorId) {
+    const sp = g.sponsor || {};
+    const spName = t(sp.name);
+    if (!spName) return jsonError('Διάλεξε ή γράψε χορηγό', 400);
+    const link = t(sp.link_url);
+    if (link && !/^https:\/\//i.test(link)) return jsonError('Το link του χορηγού πρέπει να ξεκινά με https://', 400);
+    if (!t(sp.prize)) return jsonError('Γράψε το δώρο του χορηγού', 400);
+    const { data: ins, error } = await db.from('lefki_sponsors').insert({ name: spName, prize: t(sp.prize), link_url: link || null, logo_url: t(sp.logo_url) || null, chat_text: t(sp.chat_text) || null, air_line: t(sp.air_line) || null }).select('id').single();
+    if (error) return jsonError(error.message, 500);
+    sponsorId = ins.id;
+  } else {
+    const { data: sp } = await db.from('lefki_sponsors').select('id, prize').eq('id', sponsorId).maybeSingle();
+    if (!sp) return jsonError('Ο χορηγός δεν βρέθηκε', 404);
+    if (!sp.prize && mode !== 'poll') return jsonError('Ο χορηγός δεν έχει δώρο: βάλ’ του δώρο πρώτα', 400);
+  }
+
+  // Δεν αφήνουμε δύο παιχνίδια να πέσουν το ένα πάνω στο άλλο (η εφαρμογή δείχνει ένα τη φορά)
+  const endIso = addMin(startIso, minutes);
+  const { data: all } = await db.from('lefki_cues').select('slot, kind, at, payload').in('kind', GAME_KINDS);
+  for (const c of all || []) {
+    const cs = new Date(c.at).getTime();
+    const ce = cs + (Number(c.payload?.minutes) || 10) * 60000;
+    const s0 = new Date(startIso).getTime() - 2 * 60000;
+    const e0 = new Date(endIso).getTime() + 2 * 60000;
+    if (cs < e0 && ce > s0) return jsonError(`Πέφτει πάνω στο «${c.payload?.game || 'παιχνίδι'}» στις ${hm(c.at)}. Διάλεξε άλλη ώρα.`, 409);
+  }
+
+  // Νέος αριθμός παιχνιδιού
+  const { data: mx } = await db.from('lefki_cues').select('slot').not('slot', 'is', null).order('slot', { ascending: false }).limit(1).maybeSingle();
+  const slot = Math.max(6, Number(mx?.slot) || 0) + 1;
+
+  // Φόρμα ή ψηφοφορία του παιχνιδιού
+  let formId: number | null = null;
+  let pollId: number | null = null;
+  const lefki = mode === 'quiz' ? 'quiz' : mode === 'word' ? 'word' : mode === 'number' ? 'number' : 'raffle';
+  if (['quiz', 'word', 'number', 'raffle'].includes(mode)) {
+    const first =
+      mode === 'quiz' ? { id: 'q', type: 'choice', label: `${question} (Η απάντησή σου)`, options, required: true }
+      : mode === 'word' ? { id: 'w', type: 'text', label: 'Η μυστική λέξη', required: true, placeholder: 'Γράψε τη λέξη που άκουσες' }
+      : mode === 'number' ? { id: 'x', type: 'number', label: 'Ο αριθμός σου', required: true, placeholder: question.slice(0, 60) }
+      : null;
+    const fields = first ? [first, ...PERSON_FIELDS] : PERSON_FIELDS;
+    const { data: f, error } = await db.from('app_forms').insert({
+      title: name, subtitle: 'Κερδίζεις [δώρο]'.replace('[δώρο]', '…'), emoji: '🎮', button_text: 'Στείλε', done_text: 'Ευχαριστούμε!',
+      fields, card: { lefki }, route: 'review', is_active: false, sort_order: 90 + slot,
+    }).select('id').single();
+    if (error) return jsonError(error.message, 500);
+    formId = f.id;
+  } else if (mode === 'poll') {
+    const { data: p, error } = await db.from('polls').insert({ question, option_1: options[0], option_2: options[1], option_3: options[2] || null, option_4: options[3] || null, is_active: false, show_results: true }).select('id').single();
+    if (error) return jsonError(error.message, 500);
+    pollId = p.id;
+  }
+
+  // Κείμενα (οι [χορηγός] / [δώρο] γεμίζουν μόνα τους την ώρα που τρέχει η γραμμή)
+  const howTo = mode === 'poll' ? 'ψήφισε στην εφαρμογή REDIE 969'
+    : mode === 'moment' ? `άνοιξε την εφαρμογή REDIE 969: οι ${winners} πιο γρήγοροι κερδίζουν [δώρο]`
+    : mode === 'quiz' ? 'απάντησε σωστά στην εφαρμογή REDIE 969 και κέρδισε [δώρο]'
+    : mode === 'word' ? 'άκου τη μυστική λέξη στον αέρα, γράψ’ τη στην εφαρμογή REDIE 969 και κέρδισε [δώρο]'
+    : mode === 'number' ? 'μάντεψε τον αριθμό στην εφαρμογή REDIE 969: ο πιο κοντινός κερδίζει [δώρο]'
+    : 'δήλωσε συμμετοχή στην εφαρμογή REDIE 969 και κέρδισε [δώρο]';
+  const pushTitle = t(g.pushTitle) || `🎮 Νέο παιχνίδι από [χορηγός]!`;
+  const pushBody = t(g.pushBody) || `${name}: ${howTo}!`;
+  const airStart = t(g.airStart) || (
+    mode === 'word' ? `🎙️ Πες στον αέρα: «${name} από [χορηγός]! Η μυστική λέξη είναι: ${answer}! Γράψτε τη στην εφαρμογή REDIE 969, στο κουμπί κάτω από το logo.» (πες τη 2 φορές)`
+    : mode === 'number' ? `🎙️ Πες στον αέρα: «${name} από [χορηγός]! ${question} Γράψτε τον αριθμό σας στην εφαρμογή REDIE 969 και ο πιο κοντινός κερδίζει [δώρο]!»`
+    : mode === 'quiz' ? `🎙️ Πες στον αέρα: «${name} από [χορηγός]! ${question} Απαντήστε στην εφαρμογή REDIE 969, στο κουμπί κάτω από το logo, και κερδίστε [δώρο]!»`
+    : mode === 'poll' ? `🎙️ Πες στον αέρα: «Ψηφίστε τώρα στην εφαρμογή REDIE 969: ${question} Προσφορά του [χορηγός]!»`
+    : mode === 'moment' ? `🎙️ Πες στον αέρα: «Έπεσε δώρο από [χορηγός]! Ανοίξτε τώρα την εφαρμογή REDIE 969, οι ${winners} πιο γρήγοροι κερδίζουν [δώρο]!»`
+    : `🎙️ Πες στον αέρα: «${name} από [χορηγός]! Δηλώστε συμμετοχή στην εφαρμογή REDIE 969, στο κουμπί κάτω από το logo, και κερδίστε [δώρο]!»`);
+  const bubbleText = t(g.bubbleText) || `🎮 Τώρα: ${name} από [χορηγός]! Πάτα εδώ να δεις το μαγαζί.`;
+  const winnerText = t(g.winnerText) || '';
+  const winnerNote =
+    mode === 'quiz' ? `🎟 Στην ΚΛΗΡΩΣΗ πάνω-πάνω πάτα τη σωστή απάντηση (${answer}), μετά «Τράβα νικητή» και πες στον αέρα: «Κερδίζει ο/η … ! Ευχαριστούμε τον [χορηγός]!»`
+    : mode === 'word' ? `🎟 Στην ΚΛΗΡΩΣΗ γράψε τη λέξη «${answer}», πάτα «Τράβα νικητή» και πες στον αέρα: «Κερδίζει ο/η … ! Ευχαριστούμε τον [χορηγός]!»`
+    : mode === 'number' ? `🎟 Στην ΚΛΗΡΩΣΗ γράψε τον αριθμό ${answer}, πάτα «Βρες τον πιο κοντινό» και πες στον αέρα το όνομα: «Ευχαριστούμε τον [χορηγός]!»`
+    : mode === 'poll' ? `🏆 Δες ποιο κέρδισε (Τώρα γίνεται) και πες το στον αέρα: «Ευχαριστούμε τον [χορηγός]!»`
+    : mode === 'moment' ? `🏆 Πες στον αέρα: «Οι ${winners} νικητές δείχνουν τον κωδικό τους στο [χορηγός] και παίρνουν το δώρο!»`
+    : `🎟 Πάτα «Τράβα νικητή» στην ΚΛΗΡΩΣΗ και πες στον αέρα το όνομα: «Ευχαριστούμε τον [χορηγός]!»`;
+
+  // Η γενική ανακοίνωση της βραδιάς: γυρίζει πίσω όταν τελειώνει το φουσκαλάκι του χορηγού
+  const { data: gen } = await db.from('lefki_cues').select('payload').eq('kind', 'announce_on').is('slot', null).order('at', { ascending: true }).limit(1).maybeSingle();
+  const generalText = t((gen as any)?.payload?.text);
+
+  const P = `${name}:`;
+  const rows: any[] = [];
+  const add = (at: string, kind: string, label: string, payload: any, withSponsor = true) => rows.push({ at, kind, label: `${P} ${label}`, payload, status: 'pending', slot, sponsor_id: withSponsor ? sponsorId : null, metric: {} });
+  const start = startIso;
+  const end = endIso;
+  if (ch.pre) add(addMin(start, -5), 'note', 'προαναγγελία', { game: name, text: `🎙️ Πες στον αέρα: «Σε 5 λεπτά ${name} από [χορηγός]! Κρατήστε την εφαρμογή REDIE 969 ανοιχτή και κερδίστε [δώρο].»` });
+  if (ch.push) add(start, 'push', 'ειδοποίηση', { title: pushTitle, body: pushBody });
+  const base = { game: name, minutes, builder: true, winner_text: winnerText || undefined };
+  if (mode === 'poll') add(start, 'poll_start', 'ΞΕΚΙΝΑ', { ...base, poll_id: pollId });
+  else if (mode === 'moment') add(start, 'moment_start', 'ΞΕΚΙΝΑ', { ...base, title: '🎁 Δώρο από [χορηγός]!', description: `Πάτα «Το θέλω!»: οι ${winners} πρώτοι κερδίζουν [δώρο]`, max_claims: winners });
+  else add(start, 'form_open', 'ΞΕΚΙΝΑ', {
+    ...base, mode: lefki, form_id: formId, form_lefki: lefki,
+    title: `${name} · από [χορηγός]`,
+    subtitle: mode === 'number' ? `${question} Ο πιο κοντινός κερδίζει [δώρο]` : 'Κερδίζεις [δώρο]',
+    done_text: mode === 'quiz' || mode === 'word' ? 'Ευχαριστούμε! Αν απάντησες σωστά μπαίνεις στην κλήρωση για [δώρο]. Προσφορά: [χορηγός]'
+      : mode === 'number' ? 'Ευχαριστούμε! Ο πιο κοντινός κερδίζει [δώρο]. Προσφορά: [χορηγός]'
+      : 'Ευχαριστούμε! Η κλήρωση γίνεται ζωντανά στον αέρα. Προσφορά: [χορηγός]',
+    options: mode === 'quiz' ? options : undefined, answer: answer || undefined, question: question || undefined,
+  });
+  if (ch.air) add(start, 'note', 'πες στον αέρα', { text: airStart });
+  if (ch.chat) add(start, 'chat_sponsor_on', 'χορηγός στο chat', {});
+  if (ch.bubble) add(start, 'announce_on', 'φουσκαλάκι χορηγού', { text: bubbleText });
+  if (['quiz', 'word', 'number', 'raffle'].includes(mode)) add(end, 'form_close', 'κλείνει το παιχνίδι', {});
+  add(addMin(end, 1), 'note', mode === 'moment' || mode === 'poll' ? 'νικητές' : 'κλήρωση', { text: winnerNote });
+  if (ch.bubble) add(addMin(end, 3), 'announce_on', generalText ? 'πίσω η γενική ανακοίνωση' : 'τέλος φουσκαλάκι', { text: generalText || ' ' }, false);
+  if (ch.chat) add(addMin(end, 3), 'chat_sponsor_off', 'τέλος χορηγού στο chat', {});
+
+  // Αν η γενική ανακοίνωση δεν υπάρχει, κλείνουμε το φουσκαλάκι αντί να βάλουμε κενό
+  for (const r of rows) if (r.kind === 'announce_on' && !t(r.payload.text)) { r.kind = 'announce_off'; r.payload = {}; }
+  for (const r of rows) if (hasBlank(...Object.values(r.payload).filter((v) => typeof v === 'string').map((v: any) => v.replace(/\[(χορηγός|δώρο)\]/gi, '')))) return jsonError('Κάποιο κείμενο έχει ακόμα [κενό]', 400);
+
+  const { error } = await db.from('lefki_cues').insert(rows);
+  if (error) {
+    if (formId) await db.from('app_forms').delete().eq('id', formId);
+    if (pollId) await db.from('polls').delete().eq('id', pollId);
+    return jsonError(error.message, 500);
+  }
+  return NextResponse.json({ ok: true, slot, sponsor_id: sponsorId, cues: rows.length, form_id: formId, poll_id: pollId });
+}

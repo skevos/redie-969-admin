@@ -184,7 +184,13 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
       const { data: on } = await db.from('lefki_cues').select('metric').eq('kind', 'chat_sponsor_on').eq('slot', cue.slot ?? -1).eq('status', 'done').order('done_at', { ascending: false }).limit(1).maybeSingle();
       const m = (on as any)?.metric || {};
       if (m.inserted) await db.from('chat_sponsored_messages').update({ is_active: false }).eq('id', m.inserted);
-      if (Array.isArray(m.restore) && m.restore.length) await db.from('chat_sponsored_messages').update({ is_active: true }).in('id', m.restore);
+      // Επαναφέρω μόνο τα μηνύματα του σταθμού (όχι άλλων παιχνιδιών) και μόνο αν δεν τρέχει άλλος χορηγός παιχνιδιού
+      const { data: ons } = await db.from('lefki_cues').select('metric, status').eq('kind', 'chat_sponsor_on');
+      const gameMsgIds = new Set((ons || []).map((o: any) => Number(o.metric?.inserted)).filter(Boolean));
+      const { data: stillOn } = await db.from('chat_sponsored_messages').select('id').eq('is_active', true);
+      const otherGameRunning = (stillOn || []).some((r: any) => gameMsgIds.has(Number(r.id)));
+      const back = (Array.isArray(m.restore) ? m.restore : []).map(Number).filter((id: number) => !gameMsgIds.has(id));
+      if (!otherGameRunning && back.length) await db.from('chat_sponsored_messages').update({ is_active: true }).in('id', back);
       return { result: m.inserted ? 'Έφυγε ο χορηγός από το chat' : 'Δεν υπήρχε χορηγός στο chat', metric };
     }
 

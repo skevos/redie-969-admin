@@ -275,9 +275,17 @@ export default function LefkiPage() {
     if (!ok) { say(j.error || 'Δεν έγινε', true); return; }
     say(sponsorId ? '🤝 Ο χορηγός μπήκε στο παιχνίδι' : 'Το παιχνίδι έμεινε χωρίς χορηγό'); loadCues();
   }
+  // Όλα τα παιχνίδια της βραδιάς (τα 6 αρχικά + όσα φτιάχνεις στο «Φτιάξε παιχνίδι»), με σειρά ώρας
+  const slotNums = useMemo(() => {
+    const first = new Map<number, number>();
+    for (const c of cues as any[]) if (c.slot) { const t0 = new Date(c.at).getTime(); if (!first.has(c.slot) || t0 < first.get(c.slot)!) first.set(c.slot, t0); }
+    const startOf = (n: number) => { const g: any = (cues as any[]).find((c) => c.slot === n && ['poll_start', 'form_open', 'moment_start'].includes(c.kind)); return g ? new Date(g.at).getTime() : first.get(n)!; };
+    return [...first.keys()].sort((a, b) => startOf(a) - startOf(b));
+  }, [cues]);
+  const isFinalSlot = useCallback((n: number) => n === 6 || (cues as any[]).some((c) => c.slot === n && c.kind === 'form_open' && c.payload?.form_lefki === 'final'), [cues]);
   const slots = useMemo(() => {
     const out: { n: number; at: string; name: string; sponsorId: number | null }[] = [];
-    for (let n = 1; n <= 6; n++) {
+    for (const n of slotNums) {
       const inSlot = cues.filter((c: any) => c.slot === n);
       if (!inSlot.length) continue;
       const g = inSlot.find((c) => c.kind === 'poll_start' || c.kind === 'moment_start' || c.kind === 'form_open' || /ΞΕΚΙΝΑ/i.test(c.label || '')) || inSlot[0];
@@ -285,7 +293,7 @@ export default function LefkiPage() {
       out.push({ n, at: g.at, name: base, sponsorId: (inSlot.find((c: any) => c.sponsor_id) as any)?.sponsor_id ?? null });
     }
     return out;
-  }, [cues]);
+  }, [cues, slotNums]);
 
   // 🔎 Πλήρης αναφορά παιχνιδιού (πατάς πάνω σε παιχνίδι)
   const [sheetSlot, setSheetSlot] = useState<number | null>(null);
@@ -340,7 +348,7 @@ export default function LefkiPage() {
     if (!f) return null;
     const p = (f as any).payload || {};
     const sp = (f as any).sponsor_id ? sponsors.find((x) => x.id === (f as any).sponsor_id) : null;
-    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null, options: Array.isArray(p.options) ? p.options : [], sponsorId: sp?.id ?? null, sponsorHasLink: !!sp?.link_url };
+    return { formId: Number(p.form_id), openedAt: (f as any).done_at, mode: p.mode || 'raffle', game: p.game || 'Παιχνίδι', sponsor: (f as any).sponsor_name || null, prize: sp?.prize || null, options: Array.isArray(p.options) ? p.options : [], sponsorId: sp?.id ?? null, sponsorHasLink: !!sp?.link_url, answer: p.answer ?? null, winnerText: p.winner_text ?? null };
   })();
   const [nextBusy, setNextBusy] = useState(false);
   async function runNext() {
@@ -365,12 +373,12 @@ export default function LefkiPage() {
   };
   const slotGames = useMemo(() => {
     const out: { n: number; cue: any }[] = [];
-    for (let n = 1; n <= 6; n++) {
+    for (const n of slotNums) {
       const c = cues.find((x: any) => x.slot === n && ['poll_start', 'form_open', 'moment_start'].includes(x.kind));
       if (c) out.push({ n, cue: c });
     }
     return out;
-  }, [cues]);
+  }, [cues, slotNums]);
   const slotPollIds = new Set(slotGames.filter((g) => g.cue.kind === 'poll_start').map((g) => Number(g.cue.payload?.poll_id)));
   async function startSlotGame(c: any) {
     const t = gameType(c);
@@ -403,6 +411,7 @@ export default function LefkiPage() {
         <div style={{ flex: 1 }} />
         <div style={{ fontSize: 26, fontWeight: 900 }}>{clock}</div>
         <div style={{ color: C.dim, fontSize: 13 }}>{me}</div>
+        {editor && <a href="/lefki/builder" style={{ ...btn(C.green, { padding: '8px 12px', fontSize: 14 }), textDecoration: 'none' }}>🧩 Φτιάξε παιχνίδι</a>}
         <a href="/logout" style={{ color: C.dim, fontSize: 13 }}>Έξοδος</a>
       </div>
 
@@ -579,7 +588,7 @@ export default function LefkiPage() {
                     <span style={{ fontWeight: 900, width: 48 }}>{hhmm(g.at)}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ fontWeight: 800 }}>{g.name}</span>
-                      <span style={{ color: g.n === 6 ? C.dim : sp ? C.dim : C.amber, fontSize: 13 }}> · {g.n === 6 ? 'όλοι οι χορηγοί' : sp ? sp.name : '⚠️ χωρίς χορηγό'}</span>
+                      <span style={{ color: isFinalSlot(g.n) ? C.dim : sp ? C.dim : C.amber, fontSize: 13 }}> · {isFinalSlot(g.n) ? 'όλοι οι χορηγοί' : sp ? sp.name : '⚠️ χωρίς χορηγό'}</span>
                     </span>
                     <span style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>{done}/{rows.length} ›</span>
                   </button>
@@ -588,7 +597,7 @@ export default function LefkiPage() {
             </div>
           </div>
         )}
-        {sheetSlot !== null && <GameSheet slot={sheetSlot} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
+        {sheetSlot !== null && <GameSheet slot={sheetSlot} final={isFinalSlot(sheetSlot)} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
 
             {manualOpen && (
               <>
@@ -759,10 +768,10 @@ export default function LefkiPage() {
                 </div>
                 <div style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
                   {slots.map((sl) => (
-                    <div key={sl.n} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${sl.n < 6 && !sl.sponsorId ? C.amber : C.line}` }}>
+                    <div key={sl.n} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${!isFinalSlot(sl.n) && !sl.sponsorId ? C.amber : C.line}` }}>
                       <div style={{ fontWeight: 900, width: 54 }}>{hhmm(sl.at)}</div>
                       <div style={{ flex: 1, minWidth: 160, fontWeight: 700 }}>{sl.name}</div>
-                      {sl.n === 6 ? (
+                      {isFinalSlot(sl.n) ? (
                         <div style={{ color: C.dim, fontWeight: 700 }}>Όλοι οι χορηγοί μαζί</div>
                       ) : (
                         <select value={sl.sponsorId ?? ''} onChange={(e) => assignSlot(sl.n, e.target.value)} style={{ ...input, width: 'auto', minWidth: 200, padding: '8px 10px' }}>
