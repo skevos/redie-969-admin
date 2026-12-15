@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     if (!slot) return jsonError('Bad slot', 400);
     const { data: rows } = await db.from('lefki_cues').select('id, kind, status, payload').eq('slot', slot);
     if (!rows?.length) return jsonError('Δεν βρέθηκε το παιχνίδι', 404);
-    if (rows.some((r: any) => r.status !== 'pending')) return jsonError('Το παιχνίδι έχει ήδη ξεκινήσει: σβήσ’ το από το πρόγραμμα γραμμή-γραμμή ή κάνε ↺ πρώτα', 409);
+    if (rows.some((r: any) => r.status === 'done' || r.status === 'running')) return jsonError('Το παιχνίδι έχει ήδη ξεκινήσει: σβήσ’ το από το πρόγραμμα γραμμή-γραμμή ή κάνε ↺ πρώτα', 409);
     const start: any = rows.find((r: any) => GAME_KINDS.includes(r.kind) || r.payload?.hunt_start);
     await db.from('lefki_cues').delete().eq('slot', slot);
     if (start?.payload?.builder) {

@@ -346,7 +346,7 @@ export default function Builder() {
             <div style={{ display: 'grid', gap: 6 }}>
               {games.map((g) => {
                 const icon = g.cue.payload?.hunt_start ? '🔍' : g.cue.kind === 'poll_start' ? '🗳' : g.cue.kind === 'moment_start' ? '🎁' : '📝';
-                const started = g.rows.some((r) => r.status !== 'pending');
+                const started = g.rows.some((r) => r.status === 'done' || r.status === 'running');
                 return (
                   <div key={g.slot} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.line}` }}>
                     <span style={{ fontWeight: 900, width: 44 }}>{hhmm(g.at)}</span>
