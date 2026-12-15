@@ -29,9 +29,9 @@ export const KIND: Record<string, { icon: string; name: string }> = {
   chat_sponsor_off: { icon: '💬', name: 'Τέλος χορηγού στο chat' },
 };
 
-const C = { card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0', red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
-const input: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 15, boxSizing: 'border-box' };
-const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '10px 14px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 14, cursor: 'pointer', ...extra });
+const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
+const input: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f9fafb', color: C.text, fontSize: 15, boxSizing: 'border-box' };
+const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '10px 14px', borderRadius: 12, border: 'none', background: bg, color: (({'#f3f4f6':'#374151','#e5e7eb':'#374151','#fef3c7':'#92400e','#fee2e2':'#b91c1c','#dcfce7':'#166534'} as Record<string,string>)[bg] || 'white'), fontWeight: 800, fontSize: 14, cursor: 'pointer', ...extra });
 
 export const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('el-GR', { weekday: 'short', day: 'numeric', month: 'numeric' });
@@ -128,7 +128,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
         <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Πρόγραμμα βραδιάς (μόνο εσύ το αλλάζεις)</h2>
         <span style={{ color: C.dim, fontSize: 13 }}>{doneCount}/{cues.length} έγιναν</span>
         <div style={{ flex: 1 }} />
-        <div style={{ padding: '6px 12px', borderRadius: 999, fontWeight: 800, fontSize: 13, background: auto ? '#14532d' : '#33405e' }}>
+        <div style={{ padding: '6px 12px', borderRadius: 999, fontWeight: 800, fontSize: 13, background: auto ? '#dcfce7' : '#e5e7eb' }}>
           {auto ? '🤖 ΑΥΤΟΜΑΤΟ: τρέχει μόνο του στην ώρα του' : '✋ ΧΕΙΡΟΚΙΝΗΤΟ: πατάς εσύ ΕΠΟΜΕΝΟ'}
         </div>
         {owner && <button onClick={toggleAuto} style={btn(auto ? C.red : C.green)}>{auto ? 'Κλείσε αυτόματο' : 'Άνοιξε αυτόματο'}</button>}
@@ -140,7 +140,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
           const st = c.status;
           const color = st === 'done' ? C.green : st === 'failed' ? C.red : st === 'skipped' ? C.dim : st === 'running' ? C.amber : C.text;
           return (
-            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 10, background: c.id === next?.id ? '#1b2540' : 'transparent', border: `1px solid ${C.line}`, opacity: st === 'done' || st === 'skipped' ? 0.6 : 1 }}>
+            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 10, background: c.id === next?.id ? '#eff6ff' : 'transparent', border: `1px solid ${C.line}`, opacity: st === 'done' || st === 'skipped' ? 0.6 : 1 }}>
               <div style={{ width: 54, fontWeight: 800, color }}>{hhmm(c.at)}</div>
               <div style={{ fontSize: 18 }}>{KIND[c.kind]?.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -152,16 +152,16 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
                 </div>
               </div>
               <div style={{ fontSize: 11, color: C.dim }}>{dayLabel(c.at)}</div>
-              {st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={async () => { if (c.kind !== 'push' || (await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`))) run(c); }} style={btn('#1f2a44', { padding: '6px 10px' })}>▶</button>}
-              {editor && <button title="Αλλαγή" onClick={() => openEdit(c)} style={btn('#1f2a44', { padding: '6px 10px' })}>✏️</button>}
-              {editor && st !== 'pending' && <button title="Ξανά σε αναμονή" onClick={async () => { await post({ action: 'reset', id: c.id }); load(); }} style={btn('#1f2a44', { padding: '6px 10px' })}>↺</button>}
-              {editor && <button title="Σβήσιμο" onClick={async () => { if (await ask('Σβήνω αυτή τη γραμμή;')) { await post({ action: 'delete', id: c.id }); load(); } }} style={btn('#1f2a44', { padding: '6px 10px' })}>🗑</button>}
+              {st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={async () => { if (c.kind !== 'push' || (await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`))) run(c); }} style={btn('#f3f4f6', { padding: '6px 10px' })}>▶</button>}
+              {editor && <button title="Αλλαγή" onClick={() => openEdit(c)} style={btn('#f3f4f6', { padding: '6px 10px' })}>✏️</button>}
+              {editor && st !== 'pending' && <button title="Ξανά σε αναμονή" onClick={async () => { await post({ action: 'reset', id: c.id }); load(); }} style={btn('#f3f4f6', { padding: '6px 10px' })}>↺</button>}
+              {editor && <button title="Σβήσιμο" onClick={async () => { if (await ask('Σβήνω αυτή τη γραμμή;')) { await post({ action: 'delete', id: c.id }); load(); } }} style={btn('#f3f4f6', { padding: '6px 10px' })}>🗑</button>}
             </div>
           );
         })}
       </div>
       <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => setShowAll(!showAll)} style={btn('#1f2a44')}>{showAll ? 'Μόνο τα επόμενα' : `Όλο το πρόγραμμα (${cues.length})`}</button>
+        <button onClick={() => setShowAll(!showAll)} style={btn('#f3f4f6')}>{showAll ? 'Μόνο τα επόμενα' : `Όλο το πρόγραμμα (${cues.length})`}</button>
         {editor && <button onClick={() => openEdit()} style={btn(C.blue)}>➕ Νέα γραμμή</button>}
       </div>
 
@@ -214,7 +214,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
             <div style={{ color: C.dim, fontSize: 12 }}>Κείμενο με [αγκύλες], π.χ. [χορηγός], δεν φεύγει ποτέ στον αέρα μέχρι να συμπληρωθεί.</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={save} style={btn(C.blue, { flex: 1 })}>💾 Αποθήκευση</button>
-              <button onClick={() => setEdit(null)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+              <button onClick={() => setEdit(null)} style={btn('#e5e7eb', { flex: 1 })}>Άκυρο</button>
             </div>
           </div>
         </div>

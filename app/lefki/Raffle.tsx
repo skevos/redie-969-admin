@@ -5,9 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminDb } from '../lib/adminDb';
 
 type Entry = { id: number; created_at: string; device_id: string | null; answers: { label: string; value: string }[] | null };
-const C = { card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0', red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
-const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
-const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 18, boxSizing: 'border-box' };
+const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
+const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: (({'#f3f4f6':'#374151','#e5e7eb':'#374151','#fef3c7':'#92400e','#fee2e2':'#b91c1c','#dcfce7':'#166534'} as Record<string,string>)[bg] || 'white'), fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
+const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f9fafb', color: C.text, fontSize: 18, boxSizing: 'border-box' };
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.label || ''))?.value || '';
 
@@ -100,7 +100,7 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
             {(g.options || []).map((o) => {
               const n = uniq.filter((e) => norm(pick(e, ansRe)) === norm(o)).length;
               const on = norm(target) === norm(o);
-              return <button key={o} onClick={() => { setTarget(o); setWinner(null); }} style={btn(on ? C.green : '#1f2a44', { fontSize: 14, padding: '10px 12px', border: on ? `2px solid ${C.green}` : '2px solid transparent' })}>{on ? '✅ ' : ''}{o} · {n}</button>;
+              return <button key={o} onClick={() => { setTarget(o); setWinner(null); }} style={btn(on ? C.green : '#f3f4f6', { fontSize: 14, padding: '10px 12px', border: on ? `2px solid ${C.green}` : '2px solid transparent' })}>{on ? '✅ ' : ''}{o} · {n}</button>;
             })}
           </div>
         </div>
@@ -108,10 +108,10 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
       {(g.mode === 'word' || g.mode === 'number') && (
         <input style={{ ...input, marginBottom: 10 }} placeholder={g.mode === 'word' ? 'Η σωστή λέξη' : 'Ο σωστός αριθμός'} inputMode={g.mode === 'number' ? 'decimal' : 'text'} value={target} onChange={(e) => { setTarget(e.target.value); setWinner(null); }} />
       )}
-      <button onClick={downloadCsv} style={btn('#1f2a44', { width: '100%', fontSize: 14, marginBottom: 8 })}>📥 Κατέβασε τη λίστα (Excel)</button>
+      <button onClick={downloadCsv} style={btn('#f3f4f6', { width: '100%', fontSize: 14, marginBottom: 8 })}>📥 Κατέβασε τη λίστα (Excel)</button>
       <button onClick={draw} style={btn(C.green, { width: '100%', fontSize: 19, padding: '16px' })}>{winner ? '🎲 Ξανά κλήρωση' : g.mode === 'number' ? '🏆 Βρες τον πιο κοντινό' : '🎲 Τράβα νικητή'}</button>
       {winner && (
-        <div style={{ marginTop: 12, padding: 16, borderRadius: 14, background: '#0f2a1a', border: `2px solid ${C.green}`, textAlign: 'center' }}>
+        <div style={{ marginTop: 12, padding: 16, borderRadius: 14, background: '#ecfdf5', border: `2px solid ${C.green}`, textAlign: 'center' }}>
           <div style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>🏆 ΝΙΚΗΤΗΣ{g.prize ? ` · ${g.prize}` : ''}</div>
           <div style={{ fontSize: 28, fontWeight: 900 }}>{pick(winner, /όνομα/i) || '—'}</div>
           <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 1 }}>📞 {pick(winner, /τηλ/i) || '—'}</div>

@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 type Cue = { id: number; at: string; kind: string; label: string | null; payload: any; status: string; result: string | null; done_at: string | null; slot?: number | null; sponsor_id?: number | null; sponsor_name?: string | null };
 type Sp = { id: number; name: string; prize?: string | null; link_url?: string | null };
 
-const C = { card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0', red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
+const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
 const blank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
 
@@ -76,11 +76,11 @@ export default function GameSheet({ slot, cues, sponsors, onClose }: { slot: num
             <div style={{ color: C.dim, fontSize: 13, fontWeight: 800 }}>ΠΑΙΧΝΙΔΙ {slot} · {start ? hhmm(start.at) : ''}</div>
             <div style={{ fontSize: 22, fontWeight: 900 }}>{game}</div>
           </div>
-          <button onClick={onClose} style={{ background: '#33405e', color: 'white', border: 'none', borderRadius: 10, padding: '8px 12px', fontWeight: 800, cursor: 'pointer' }}>✕</button>
+          <button onClick={onClose} style={{ background: '#e5e7eb', color: '#374151', border: 'none', borderRadius: 10, padding: '8px 12px', fontWeight: 800, cursor: 'pointer' }}>✕</button>
         </div>
 
         {/* Χορηγός */}
-        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#0e1424', border: `1px solid ${!isFinal && !sp ? C.amber : C.line}` }}>
+        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#f9fafb', border: `1px solid ${!isFinal && !sp ? C.amber : C.line}` }}>
           <div style={{ color: C.dim, fontSize: 12, fontWeight: 800 }}>ΧΟΡΗΓΟΣ</div>
           {isFinal ? (
             <div style={{ fontWeight: 800 }}>Όλοι μαζί: {sponsors.map((x) => x.name).join(', ') || '⚠️ κανένας ακόμα'}</div>
@@ -97,7 +97,7 @@ export default function GameSheet({ slot, cues, sponsors, onClose }: { slot: num
         </div>
 
         {/* Ζωντανά στην εφαρμογή */}
-        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#0e1424', border: `1px solid ${live.game ? C.green : C.line}` }}>
+        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#f9fafb', border: `1px solid ${live.game ? C.green : C.line}` }}>
           <div style={{ color: C.dim, fontSize: 12, fontWeight: 800 }}>ΖΩΝΤΑΝΑ ΣΤΗΝ ΕΦΑΡΜΟΓΗ ΤΩΡΑ (έλεγχος κάθε 4″)</div>
           {tick(live.game, 'Το παιχνίδι φαίνεται στα κινητά', 'Το παιχνίδι δεν παίζει αυτή τη στιγμή')}
           {live.game && tick(live.gameSponsor, `Γράφει τον χορηγό${sp ? ` «${sp.name}»` : ''} μέσα στο παιχνίδι`, 'Δεν γράφει τον σωστό χορηγό')}
@@ -115,7 +115,7 @@ export default function GameSheet({ slot, cues, sponsors, onClose }: { slot: num
               const st = c.status;
               const needs = blank(text) || (c.kind === 'form_open' && (blank(c.payload?.title) || blank(c.payload?.done_text)));
               return (
-                <div key={c.id} style={{ display: 'flex', gap: 10, padding: 10, borderRadius: 10, border: `1px solid ${st === 'failed' ? C.red : C.line}`, background: st === 'done' ? '#0f2a1a' : 'transparent' }}>
+                <div key={c.id} style={{ display: 'flex', gap: 10, padding: 10, borderRadius: 10, border: `1px solid ${st === 'failed' ? C.red : C.line}`, background: st === 'done' ? '#ecfdf5' : 'transparent' }}>
                   <div style={{ fontSize: 20 }}>{st === 'done' ? '✅' : st === 'failed' ? '❌' : st === 'running' ? '⏳' : st === 'skipped' ? '⏭' : '⚪'}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800 }}>{ch.icon} {ch.where}</div>

@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 import Raffle, { RaffleGame } from './Raffle';
 import GameSheet from './GameSheet';
+import Sidebar from '../components/Sidebar';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
@@ -26,13 +27,13 @@ type SponsorRow = { id: number; name: string; link_url?: string | null; logo_url
 type Preset = { id: number; kind: 'planned' | 'emergency'; label: string; title: string; body: string; sort: number };
 
 const C = {
-  bg: '#0b0f1a', card: '#141a2a', line: '#24304a', text: '#f3f5fb', dim: '#8d97b0',
-  red: '#e53935', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6',
+  bg: '#f8fafc', card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280',
+  red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6',
 };
 const card: React.CSSProperties = { background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0, overflowWrap: 'anywhere', boxSizing: 'border-box' };
 const h2: React.CSSProperties = { margin: '0 0 12px', fontSize: 18, fontWeight: 800, color: C.text };
-const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#0e1424', color: C.text, fontSize: 16, boxSizing: 'border-box' };
-const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: 'white', fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
+const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f9fafb', color: C.text, fontSize: 16, boxSizing: 'border-box' };
+const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: (({'#f3f4f6':'#374151','#e5e7eb':'#374151','#fef3c7':'#92400e','#fee2e2':'#b91c1c','#dcfce7':'#166534'} as Record<string,string>)[bg] || 'white'), fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
 const hasBlank = (s?: string) => !!s && /\[[^\]]+\]/.test(s);
 // Βάζει όνομα/δώρο χορηγού στα [χορηγός] / [δώρο] / [χορηγοί] (ίδιο με τον server)
 const fillSp = (t: string, sp: { name: string; prize?: string | null } | null, all: { name: string }[]) => {
@@ -395,9 +396,10 @@ export default function LefkiPage() {
   const sayOnAir = next?.kind === 'note' ? next.payload?.text : null;
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden' }}>
+    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden', paddingLeft: editor ? 260 : 0 }}>
+      {editor && <Sidebar />}
       {/* Κεφαλίδα */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#0b0f1aee', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+      <div style={{ position: 'sticky', top: 0, zIndex: 10, background: 'rgba(248,250,252,0.92)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: 20 }}>🤍 Λευκή Νύχτα <span style={{ color: C.red }}>REDIE 969</span></div>
         <div style={{ flex: 1 }} />
         <div style={{ fontSize: 26, fontWeight: 900 }}>{clock}</div>
@@ -407,7 +409,7 @@ export default function LefkiPage() {
 
       <div style={{ padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, maxWidth: 900, margin: '0 auto', boxSizing: 'border-box', width: '100%' }}>
         {/* 1. Κατάσταση */}
-        <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, background: health === 'ok' ? '#0f2a1a' : health === 'warn' ? '#2a2110' : health === 'bad' ? '#2a1010' : C.card, borderColor: health === 'ok' ? C.green : health === 'warn' ? C.amber : health === 'bad' ? C.red : C.line }}>
+        <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, background: health === 'ok' ? '#ecfdf5' : health === 'warn' ? '#fffbeb' : health === 'bad' ? '#fef2f2' : C.card, borderColor: health === 'ok' ? C.green : health === 'warn' ? C.amber : health === 'bad' ? C.red : C.line }}>
           <div style={{ fontSize: 34 }}>{health === 'ok' ? '✅' : health === 'warn' ? '⚠️' : health === 'bad' ? '❌' : '…'}</div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 20, fontWeight: 900 }}>
@@ -435,7 +437,7 @@ export default function LefkiPage() {
                 <div style={{ color: C.dim, marginTop: 4 }}>
                   Ανοιχτό στην εφαρμογή{open ? ` από ${hhmm(open.done_at)}` : ''}{lim ? ` · κλείνει μόνο του το αργότερο ${hhmm(new Date(lim).toISOString())}` : ' · άνοιξε από τη σελίδα Φόρμες'}
                 </div>
-                <button onClick={async () => { if (await ask(`Κλείνω ΜΟΝΟ το παιχνίδι «${f.title}» στην εφαρμογή;`)) stopGameForm(f.id); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+                <button onClick={async () => { if (await ask(`Κλείνω ΜΟΝΟ το παιχνίδι «${f.title}» στην εφαρμογή;`)) stopGameForm(f.id); }} style={btn('#fee2e2', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
                   ⏹ Κλείσε αυτό το παιχνίδι
                 </button>
               </div>
@@ -447,7 +449,7 @@ export default function LefkiPage() {
               <div style={{ color: C.dim, marginTop: 4 }}>
                 Λήγει σε {mmss(Math.max(0, Math.round((new Date(moment.end_at).getTime() - now) / 1000)))} · το πήραν {moment.claims_count || 0}{moment.max_claims ? ` από ${moment.max_claims}` : ''}
               </div>
-              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το δώρο «${moment.title}»;`)) stopMoment(); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το δώρο «${moment.title}»;`)) stopMoment(); }} style={btn('#fee2e2', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
                 ⏹ Σταμάτα μόνο το δώρο
               </button>
             </div>
@@ -470,14 +472,14 @@ export default function LefkiPage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, marginBottom: 3 }}>
                         <span>{lead ? '🏆 ' : ''}{o.t}</span><span>{v} · {pct}%</span>
                       </div>
-                      <div style={{ height: 10, borderRadius: 999, background: '#0e1424', overflow: 'hidden' }}>
+                      <div style={{ height: 10, borderRadius: 999, background: '#f9fafb', overflow: 'hidden' }}>
                         <div style={{ width: `${pct}%`, height: '100%', background: lead ? C.green : C.blue, transition: 'width .4s' }} />
                       </div>
                     </div>
                   );
                 })}
               </div>
-              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το παιχνίδι «${active.question}»;\nΗ ανακοίνωση και το πρόγραμμα μένουν όπως είναι.`)) stopPoll(active); }} style={btn('#7f1d1d', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
+              <button onClick={async () => { if (await ask(`Σταματάω ΜΟΝΟ το παιχνίδι «${active.question}»;\nΗ ανακοίνωση και το πρόγραμμα μένουν όπως είναι.`)) stopPoll(active); }} style={btn('#fee2e2', { width: '100%', marginTop: 10, fontSize: 17, padding: '14px', border: `2px solid ${C.red}` })}>
                 ⏹ Σταμάτα μόνο το παιχνίδι
               </button>
             </>
@@ -550,18 +552,18 @@ export default function LefkiPage() {
               </div>
               <div style={{ fontSize: 19, fontWeight: 800, marginTop: 2 }}>{KIND[next.kind]?.icon} {next.label || KIND[next.kind]?.name}</div>
               {sayOnAir ? (
-                <div style={{ marginTop: 8, padding: 12, borderRadius: 12, background: '#2a2110', color: '#fcd34d', fontWeight: 700, fontSize: 16 }}>🎙️ {sayOnAir}</div>
+                <div style={{ marginTop: 8, padding: 12, borderRadius: 12, background: '#fffbeb', color: '#92400e', fontWeight: 700, fontSize: 16 }}>🎙️ {sayOnAir}</div>
               ) : (
                 <div style={{ color: C.dim, marginTop: 4 }}>{describe(next, polls, [])}</div>
               )}
               {next.status === 'failed' && <div style={{ color: C.red, fontWeight: 700, marginTop: 6 }}>❌ {next.result}</div>}
               {needsFix(next) && <div style={{ color: C.amber, fontWeight: 700, marginTop: 6 }}>⚠️ Δεν είναι έτοιμο ακόμα, το κανονίζει ο Σκεύος</div>}
               {!auto && (nextIn !== null && nextIn > EARLY_S ? (
-                <div style={{ marginTop: 12, padding: 14, borderRadius: 12, background: '#0e1424', color: C.dim, textAlign: 'center', fontWeight: 700 }}>
+                <div style={{ marginTop: 12, padding: 14, borderRadius: 12, background: '#f9fafb', color: C.dim, textAlign: 'center', fontWeight: 700 }}>
                   Το κουμπί ανοίγει 10′ πριν την ώρα του
                 </div>
               ) : (
-                <button onClick={runNext} disabled={nextBusy} style={btn(nextIn !== null && nextIn <= 0 ? C.green : '#1f6f3f', { width: '100%', marginTop: 12, fontSize: 20, padding: '18px' })}>
+                <button onClick={runNext} disabled={nextBusy} style={btn(nextIn !== null && nextIn <= 0 ? C.green : '#16a34a', { width: '100%', marginTop: 12, fontSize: 20, padding: '18px' })}>
                   {nextBusy ? 'Γίνεται…' : '▶ Πάτα τώρα'}
                 </button>
               ))}
@@ -578,14 +580,14 @@ export default function LefkiPage() {
 
         {/* ═════════ Χειροκίνητος έλεγχος ═════════ */}
         {!manualOpen ? (
-          <button onClick={() => setManualOpen(true)} style={btn('#1f2a44', { width: '100%', marginTop: 10 })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button>
+          <button onClick={() => setManualOpen(true)} style={btn('#f3f4f6', { width: '100%', marginTop: 10 })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button>
         ) : (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
               <div style={{ flex: 1, height: 1, background: C.line }} />
               <div style={{ color: C.dim, fontWeight: 800, fontSize: 13 }}>🔧 ΧΕΙΡΟΚΙΝΗΤΟΣ ΕΛΕΓΧΟΣ</div>
               <div style={{ flex: 1, height: 1, background: C.line }} />
-              {!editor && <button onClick={() => setManualOpen(false)} style={btn('#1f2a44', { padding: '6px 10px', fontSize: 12 })}>Κρύψε</button>}
+              {!editor && <button onClick={() => setManualOpen(false)} style={btn('#f3f4f6', { padding: '6px 10px', fontSize: 12 })}>Κρύψε</button>}
             </div>
 
             {/* Ειδοποιήσεις */}
@@ -595,8 +597,8 @@ export default function LefkiPage() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                 {planned.map((p) => (
                   <span key={p.id} style={{ display: 'inline-flex', gap: 2 }}>
-                    <button onClick={() => usePreset(p)} style={btn('#1f2a44', { fontSize: 13, padding: '8px 12px' })}>{p.label}{hasBlank(fillSp(p.title + ' ' + p.body, currentSponsor(), sponsors)) ? ' ⚠️' : ''}</button>
-                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#1f2a44', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
+                    <button onClick={() => usePreset(p)} style={btn('#f3f4f6', { fontSize: 13, padding: '8px 12px' })}>{p.label}{hasBlank(fillSp(p.title + ' ' + p.body, currentSponsor(), sponsors)) ? ' ⚠️' : ''}</button>
+                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#f3f4f6', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
                   </span>
                 ))}
               </div>
@@ -604,8 +606,8 @@ export default function LefkiPage() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 {emergency.map((p) => (
                   <span key={p.id} style={{ display: 'inline-flex', gap: 2 }}>
-                    <button onClick={() => usePreset(p)} style={btn('#3a2a10', { fontSize: 13, padding: '8px 12px' })}>{p.label}</button>
-                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#3a2a10', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
+                    <button onClick={() => usePreset(p)} style={btn('#fef3c7', { fontSize: 13, padding: '8px 12px' })}>{p.label}</button>
+                    {editor && <button onClick={() => deletePreset(p)} title="Σβήσιμο" style={btn('#fef3c7', { fontSize: 12, padding: '8px 8px' })}>🗑</button>}
                   </span>
                 ))}
               </div>
@@ -615,26 +617,26 @@ export default function LefkiPage() {
                 <button
                   disabled={!pushTitle.trim() || !pushBody.trim() || lockLeft > 0}
                   onClick={() => setPushConfirm(true)}
-                  style={btn(lockLeft > 0 || !pushTitle.trim() || !pushBody.trim() ? '#33405e' : C.red, { width: '100%' })}
+                  style={btn(lockLeft > 0 || !pushTitle.trim() || !pushBody.trim() ? '#e5e7eb' : C.red, { width: '100%' })}
                 >
                   {lockLeft > 0 ? `Περίμενε ${lockLeft}″ για την επόμενη` : '🚀 Αποστολή σε όλους'}
                 </button>
               ) : (
-                <div style={{ background: '#2a1010', border: `1px solid ${C.red}`, borderRadius: 12, padding: 12 }}>
+                <div style={{ background: '#fef2f2', border: `1px solid ${C.red}`, borderRadius: 12, padding: 12 }}>
                   <div style={{ fontWeight: 800, marginBottom: 6 }}>Σίγουρα; Θα το πάρουν ΟΛΑ τα κινητά:</div>
                   <div style={{ fontWeight: 800 }}>{pushTitle}</div>
                   <div style={{ color: C.dim, marginBottom: 10 }}>{pushBody}</div>
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button disabled={pushBusy} onClick={sendPush} style={btn(C.red, { flex: 1 })}>{pushBusy ? 'Στέλνω…' : '✅ ΝΑΙ, στείλε'}</button>
-                    <button disabled={pushBusy} onClick={() => setPushConfirm(false)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                    <button disabled={pushBusy} onClick={() => setPushConfirm(false)} style={btn('#e5e7eb', { flex: 1 })}>Άκυρο</button>
                   </div>
                 </div>
               )}
               {editor && (
                 !newPreset ? (
                   <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    <button onClick={() => setNewPreset({ kind: 'planned', title: pushTitle, body: pushBody })} style={btn('#1f2a44', { fontSize: 13 })}>➕ Νέα έτοιμη</button>
-                    <button onClick={() => setNewPreset({ kind: 'emergency', title: pushTitle, body: pushBody })} style={btn('#3a2a10', { fontSize: 13 })}>➕ Νέα έκτακτη</button>
+                    <button onClick={() => setNewPreset({ kind: 'planned', title: pushTitle, body: pushBody })} style={btn('#f3f4f6', { fontSize: 13 })}>➕ Νέα έτοιμη</button>
+                    <button onClick={() => setNewPreset({ kind: 'emergency', title: pushTitle, body: pushBody })} style={btn('#fef3c7', { fontSize: 13 })}>➕ Νέα έκτακτη</button>
                   </div>
                 ) : (
                   <div style={{ marginTop: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.line}`, display: 'grid', gap: 8 }}>
@@ -643,7 +645,7 @@ export default function LefkiPage() {
                     <textarea style={{ ...input, minHeight: 70 }} placeholder="Μήνυμα" value={newPreset.body} onChange={(e) => setNewPreset({ ...newPreset, body: e.target.value })} maxLength={180} />
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={savePreset} style={btn(C.blue, { flex: 1 })}>💾 Αποθήκευση</button>
-                      <button onClick={() => setNewPreset(null)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                      <button onClick={() => setNewPreset(null)} style={btn('#e5e7eb', { flex: 1 })}>Άκυρο</button>
                     </div>
                   </div>
                 )
@@ -665,9 +667,9 @@ export default function LefkiPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
                 <span style={{ color: C.dim, fontSize: 13, fontWeight: 700 }}>Διάρκεια:</span>
                 {MINUTES.map((m) => (
-                  <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
+                  <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>{m}′</button>
                 ))}
-                <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#1f2a44', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
+                <button onClick={() => setMinutes(0)} style={btn(minutes === 0 ? C.blue : '#f3f4f6', { padding: '6px 12px', fontSize: 13 })}>χωρίς χρόνο</button>
               </div>
               <div style={{ color: C.dim, fontSize: 12, marginTop: -6, marginBottom: 10 }}>Η διάρκεια ισχύει για τις 🗳 ψηφοφορίες. Οι 📝 φόρμες και το 🎁 δώρο έχουν τον δικό τους χρόνο.</div>
               {slotGames.length > 0 && (
@@ -675,8 +677,8 @@ export default function LefkiPage() {
                   {slotGames.map(({ n, cue: c }) => {
                     const t = gameType(c);
                     return (
-                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}`, borderLeft: `5px solid ${t.color}` }}>
-                        <button onClick={() => startSlotGame(c)} style={btn(c.status === 'done' ? '#33405e' : C.green, { padding: '10px 14px' })}>{c.status === 'done' ? '✓' : '▶'}</button>
+                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}`, borderLeft: `5px solid ${t.color}` }}>
+                        <button onClick={() => startSlotGame(c)} style={btn(c.status === 'done' ? '#e5e7eb' : C.green, { padding: '10px 14px' })}>{c.status === 'done' ? '✓' : '▶'}</button>
                         <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setSheetSlot(n)}>
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: t.color, borderRadius: 999, padding: '2px 8px' }}>{t.icon} {t.label}</span>
@@ -693,7 +695,7 @@ export default function LefkiPage() {
               {ready.filter((p) => !slotPollIds.has(p.id)).length > 0 && <div style={{ color: C.dim, fontSize: 12, fontWeight: 800, margin: '4px 0 6px' }}>ΑΛΛΕΣ ΨΗΦΟΦΟΡΙΕΣ</div>}
               <div style={{ display: 'grid', gap: 8 }}>
                 {ready.filter((p) => !slotPollIds.has(p.id)).map((p) => (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${C.line}` }}>
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${C.line}` }}>
                     <button onClick={() => startPoll(p)} style={btn(C.green, { padding: '10px 14px' })}>▶</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ fontSize: 11, fontWeight: 900, color: 'white', background: '#3b82f6', borderRadius: 999, padding: '2px 8px' }}>🗳 ΨΗΦΟΦΟΡΙΑ</span>
@@ -724,8 +726,8 @@ export default function LefkiPage() {
               <h2 style={h2}>📢 Ανακοίνωση μέσα στην εφαρμογή</h2>
               <textarea style={{ ...input, minHeight: 70, marginBottom: 10, resize: 'vertical' }} placeholder="π.χ. 🤍 Λευκή Νύχτα: ο REDIE 969 παίζει σε όλη την Κάλυμνο!" value={ann} onChange={(e) => setAnn(e.target.value)} maxLength={160} />
               <div style={{ display: 'flex', gap: 10 }}>
-                <button onClick={() => saveAnn(true)} disabled={!ann.trim()} style={btn(ann.trim() ? C.green : '#33405e', { flex: 1 })}>{annOn ? '🔁 Ενημέρωση' : '👁 Εμφάνιση'}</button>
-                <button onClick={() => saveAnn(false)} disabled={!annOn} style={btn(annOn ? C.red : '#33405e', { flex: 1 })}>🙈 Απόκρυψη</button>
+                <button onClick={() => saveAnn(true)} disabled={!ann.trim()} style={btn(ann.trim() ? C.green : '#e5e7eb', { flex: 1 })}>{annOn ? '🔁 Ενημέρωση' : '👁 Εμφάνιση'}</button>
+                <button onClick={() => saveAnn(false)} disabled={!annOn} style={btn(annOn ? C.red : '#e5e7eb', { flex: 1 })}>🙈 Απόκρυψη</button>
               </div>
               <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>{annOn ? '● Φαίνεται τώρα στην εφαρμογή' : 'Κρυμμένη'}</div>
             </div>
@@ -739,7 +741,7 @@ export default function LefkiPage() {
                 </div>
                 <div style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
                   {slots.map((sl) => (
-                    <div key={sl.n} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 10, borderRadius: 12, background: '#0e1424', border: `1px solid ${sl.n < 6 && !sl.sponsorId ? C.amber : C.line}` }}>
+                    <div key={sl.n} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 10, borderRadius: 12, background: '#f9fafb', border: `1px solid ${sl.n < 6 && !sl.sponsorId ? C.amber : C.line}` }}>
                       <div style={{ fontWeight: 900, width: 54 }}>{hhmm(sl.at)}</div>
                       <div style={{ flex: 1, minWidth: 160, fontWeight: 700 }}>{sl.name}</div>
                       {sl.n === 6 ? (
@@ -762,9 +764,9 @@ export default function LefkiPage() {
                         <div style={{ fontWeight: 800 }}>{x.name}</div>
                         <div style={{ color: C.dim, fontSize: 12 }}>{[x.prize ? `🎁 ${x.prize}` : null, x.link_url ? '🔗 έχει σύνδεσμο' : '⚠️ χωρίς σύνδεσμο'].filter(Boolean).join(' · ')}</div>
                       </div>
-                      <a href={`/lefki/report/${x.id}`} style={{ ...btn('#1f2a44', { padding: '6px 10px', fontSize: 13 }), textDecoration: 'none' }}>📄 Αναφορά</a>
-                      <button onClick={() => setSpEdit({ ...EMPTY_SP, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v ?? ''])) } as any)} style={btn('#1f2a44', { padding: '6px 10px' })}>✏️</button>
-                      <button onClick={() => deleteSponsor(x)} style={btn('#1f2a44', { padding: '6px 10px' })}>🗑</button>
+                      <a href={`/lefki/report/${x.id}`} style={{ ...btn('#f3f4f6', { padding: '6px 10px', fontSize: 13 }), textDecoration: 'none' }}>📄 Αναφορά</a>
+                      <button onClick={() => setSpEdit({ ...EMPTY_SP, ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v ?? ''])) } as any)} style={btn('#f3f4f6', { padding: '6px 10px' })}>✏️</button>
+                      <button onClick={() => deleteSponsor(x)} style={btn('#f3f4f6', { padding: '6px 10px' })}>🗑</button>
                     </div>
                   ))}
                 </div>
@@ -781,7 +783,7 @@ export default function LefkiPage() {
                     <textarea style={{ ...input, minHeight: 60 }} placeholder="Φράση για τον παρουσιαστή (προαιρ.)" value={spEdit.air_line} onChange={(e) => setSpEdit({ ...spEdit, air_line: e.target.value })} />
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={saveSponsor} style={btn(C.blue, { flex: 1 })}>💾 Αποθήκευση</button>
-                      <button onClick={() => setSpEdit(null)} style={btn('#33405e', { flex: 1 })}>Άκυρο</button>
+                      <button onClick={() => setSpEdit(null)} style={btn('#e5e7eb', { flex: 1 })}>Άκυρο</button>
                     </div>
                   </div>
                 )}
@@ -800,13 +802,13 @@ export default function LefkiPage() {
             <div style={{ whiteSpace: 'pre-line', fontSize: 18, fontWeight: 800, marginBottom: 18 }}>{dlg.msg}</div>
             <div style={{ display: 'flex', gap: 10 }}>
               <button onClick={() => answer(true)} style={btn(C.red, { flex: 1, fontSize: 18, padding: '16px' })}>✅ ΝΑΙ</button>
-              <button onClick={() => answer(false)} style={btn('#33405e', { flex: 1, fontSize: 18, padding: '16px' })}>Όχι</button>
+              <button onClick={() => answer(false)} style={btn('#e5e7eb', { flex: 1, fontSize: 18, padding: '16px' })}>Όχι</button>
             </div>
           </div>
         </div>
       )}
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: toast.bad ? '#7f1d1d' : '#14532d', color: 'white', padding: '12px 18px', borderRadius: 12, fontWeight: 800, zIndex: 50, boxShadow: '0 8px 30px #0008', maxWidth: '90vw' }}>
+        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: toast.bad ? '#dc2626' : '#16a34a', color: 'white', padding: '12px 18px', borderRadius: 12, fontWeight: 800, zIndex: 50, boxShadow: '0 8px 30px #0008', maxWidth: '90vw' }}>
           {toast.msg}
         </div>
       )}
