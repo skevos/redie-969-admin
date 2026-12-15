@@ -8,7 +8,7 @@ export const maxDuration = 60;
 // 'kalymnos_only' = μόνο όσα ξέρουμε ότι είναι στην Κάλυμνο, 'all' = όλοι (και εξωτερικό)
 type Area = 'kalymnos' | 'kalymnos_only' | 'all';
 const norm = (s: any) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-const KAL = /καλυμν|kalymn|kalimn|χωριο|chorio|horio|πανορμ|panorm|μυρτι|myrti|mirti|ποθια|pothi|pothaia|βαθυ|vathy|vathi|μασουρ|masour|εμπορει|empori|τελενδ|telend|βοθυν|vothyn|vothin|σκαλια|skalia|καντουν|kantoun|αγια μαρινα καλ/;
+const KAL = /καλυμν|kalymn|kalimn|χωριο|chorio|horio|πανορμ|panorm|μυρτι|myrti|mirti|ποθια|pothi|pothaia|βαθυ|vathy|vathi|μασουρ|masour|εμπορει|empori|τελενδ|telend|βοθυν|vothyn|vothin|σκαλια|skalia|καντουν|kantoun|βλυχαδ|vlychad|vlichad|αργινωντ|arginont|μελιτσαχ|melitsach|πλατυς γιαλος|platys gialos|ψερι|pserimos|ψεριμ|αγια μαρινα καλ/;
 function tokenArea(city: any, region: any): 'kal' | 'unknown' | 'other' {
   const c = norm(city), r = norm(region);
   if (!c) return 'unknown';
