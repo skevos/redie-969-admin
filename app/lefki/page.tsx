@@ -11,7 +11,6 @@ import { supabase } from '../lib/supabase';
 import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 import Raffle, { RaffleGame } from './Raffle';
 import GameSheet from './GameSheet';
-import Sidebar from '../components/Sidebar';
 
 // countdown_end γράφεται σε UTC, η στήλη δεν έχει ζώνη ώρας → γυρνάει χωρίς "Z"
 const utcDate = (s: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
@@ -397,8 +396,7 @@ export default function LefkiPage() {
 
   return (
     <>
-    {editor && <Sidebar />}
-    <main style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden', marginLeft: editor ? 260 : 0 }}>
+    <main style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden' }}>
       {/* Κεφαλίδα */}
       <div style={{ position: 'sticky', top: 0, zIndex: 10, background: 'rgba(248,250,252,0.92)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: 20 }}>🤍 Λευκή Νύχτα <span style={{ color: C.red }}>REDIE 969</span></div>
