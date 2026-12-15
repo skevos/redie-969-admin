@@ -396,8 +396,9 @@ export default function LefkiPage() {
   const sayOnAir = next?.kind === 'note' ? next.payload?.text : null;
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden', paddingLeft: editor ? 260 : 0 }}>
-      {editor && <Sidebar />}
+    <>
+    {editor && <Sidebar />}
+    <main style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: 'var(--font-inter), system-ui, sans-serif', overflowX: 'hidden', marginLeft: editor ? 260 : 0 }}>
       {/* Κεφαλίδα */}
       <div style={{ position: 'sticky', top: 0, zIndex: 10, background: 'rgba(248,250,252,0.92)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${C.line}`, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 900, fontSize: 20 }}>🤍 Λευκή Νύχτα <span style={{ color: C.red }}>REDIE 969</span></div>
@@ -812,6 +813,7 @@ export default function LefkiPage() {
           {toast.msg}
         </div>
       )}
-    </div>
+    </main>
+    </>
   );
 }
