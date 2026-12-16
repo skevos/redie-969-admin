@@ -27,6 +27,8 @@ export const KIND: Record<string, { icon: string; name: string }> = {
   form_close: { icon: '🔒', name: 'Κλείσε φόρμα παιχνιδιού' },
   moment_stop: { icon: '⏹', name: 'Τέλος δώρου (Moment)' },
   chat_sponsor_off: { icon: '💬', name: 'Τέλος χορηγού στο chat' },
+  chat_open: { icon: '💬', name: 'Άνοιξε το chat (όλη τη βραδιά, slow mode)' },
+  chat_close: { icon: '💬', name: 'Chat πίσω στο κανονικό' },
 };
 
 const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };

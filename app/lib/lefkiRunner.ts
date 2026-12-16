@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from './supabaseAdmin';
 export type Cue = {
   id: number;
   at: string;
-  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off' | 'moment_start' | 'moment_stop' | 'form_open' | 'form_close';
+  kind: 'push' | 'poll_start' | 'poll_stop' | 'fx_on' | 'fx_off' | 'announce_on' | 'announce_off' | 'note' | 'chat_sponsor_on' | 'chat_sponsor_off' | 'moment_start' | 'moment_stop' | 'form_open' | 'form_close' | 'chat_open' | 'chat_close';
   label: string | null;
   payload: any;
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -177,6 +177,24 @@ export async function executeCue(cue: Cue, origin: string): Promise<{ result: st
         .select('id').single();
       if (error) throw new Error(error.message);
       return { result: `Στο chat: ${sponsor.name}`, metric: { ...metric, inserted: ins?.id, restore: prevIds } };
+    }
+
+    case 'chat_open': {
+      // 💬 Chat ανοιχτό όλη τη βραδιά (όχι μόνο στις ζωντανές εκπομπές), με slow mode: ένα μήνυμα ανά Χ″ ανά κινητό
+      const slow = Math.max(0, Math.min(300, Number(p.slow_seconds ?? 30)));
+      const { data: prev } = await db.from('chat_config').select('auto_mode, is_chat_open, slow_seconds').eq('id', 1).maybeSingle();
+      const { error } = await db.from('chat_config').update({ is_chat_open: true, auto_mode: false, slow_seconds: slow }).eq('id', 1);
+      if (error) throw new Error(error.message);
+      return { result: `Το chat άνοιξε για όλη τη βραδιά${slow ? ` · ένα μήνυμα ανά ${slow}″` : ''}`, metric: { ...metric, prev: prev || null } };
+    }
+
+    case 'chat_close': {
+      // Πίσω στην κανονική λειτουργία: το chat ανοίγει/κλείνει μόνο του με τις εκπομπές, χωρίς slow mode
+      const { data: on } = await db.from('lefki_cues').select('metric').eq('kind', 'chat_open').eq('status', 'done').order('done_at', { ascending: false }).limit(1).maybeSingle();
+      const prev: any = (on as any)?.metric?.prev || {};
+      const { error } = await db.from('chat_config').update({ auto_mode: prev.auto_mode ?? true, is_chat_open: !!prev.is_chat_open && prev.auto_mode === false, slow_seconds: Number(prev.slow_seconds) || 0 }).eq('id', 1);
+      if (error) throw new Error(error.message);
+      return { result: 'Το chat γύρισε στην κανονική του λειτουργία', metric };
     }
 
     case 'chat_sponsor_off': {

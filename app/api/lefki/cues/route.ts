@@ -17,7 +17,7 @@ export const maxDuration = 60;
 // POST   {action:'delete', id}         → σβήσιμο (owner, admin)
 // POST   {action:'reset', id}          → ξανά «σε αναμονή» (owner, admin)
 
-const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note', 'chat_sponsor_on', 'chat_sponsor_off', 'moment_start', 'moment_stop', 'form_open', 'form_close'];
+const KINDS = ['push', 'poll_start', 'poll_stop', 'fx_on', 'fx_off', 'announce_on', 'announce_off', 'note', 'chat_sponsor_on', 'chat_sponsor_off', 'moment_start', 'moment_stop', 'form_open', 'form_close', 'chat_open', 'chat_close'];
 
 export async function GET(req: NextRequest) {
   const s = await requireAdmin(req);
