@@ -68,14 +68,14 @@ export function needsFix(c: Cue) {
 
 const EMPTY = { id: 0, at: '2026-12-18T18:00', kind: 'push', label: '', title: '', body: '', text: '', poll_id: '', minutes: '5', anim_id: '', max_claims: '10', raw: {} as any };
 
-export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, reload }: {
+export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, reload, editor = true, windowMin }: {
   now: number; polls: PollLite[]; fx: FxLite[]; say: (m: string, bad?: boolean) => void; ask: (m: string) => Promise<boolean>;
   cues: Cue[]; auto: boolean; owner: boolean; reload: () => void;
+  editor?: boolean; windowMin?: number; // windowMin: δείχνει μόνο ό,τι γίνεται μέσα στα επόμενα Χ λεπτά (+ «Δες περισσότερα»)
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [edit, setEdit] = useState<typeof EMPTY | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const editor = true;
   const load = reload;
 
   async function post(body: any) {
@@ -121,13 +121,16 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
   const next = pending[0] || null;
   const nextIn = next ? Math.round((new Date(next.at).getTime() - now) / 1000) : null;
   const fmtIn = (s: number) => { const a = Math.abs(s); const h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), x = a % 60; return `${h ? h + 'ω ' : ''}${m}′ ${String(x).padStart(2, '0')}″`; };
-  const visible = showAll ? cues : cues.filter((c) => c.status !== 'done' && c.status !== 'skipped').slice(0, 12);
+  const upcoming = cues.filter((c) => c.status !== 'done' && c.status !== 'skipped');
+  const inWindow = windowMin ? upcoming.filter((c, i) => i === 0 || new Date(c.at).getTime() <= now + windowMin * 60000) : upcoming.slice(0, 12);
+  const visible = showAll ? cues : inWindow;
+  const more = upcoming.length - inWindow.length;
   const doneCount = cues.filter((c) => c.status === 'done').length;
 
   return (
     <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, minWidth: 0, boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Πρόγραμμα βραδιάς (μόνο εσύ το αλλάζεις)</h2>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{windowMin ? `📜 Πρόγραμμα · ${showAll ? 'όλη η βραδιά' : windowMin === 60 ? 'επόμενη 1 ώρα' : `επόμενα ${windowMin}′`}` : '📜 Πρόγραμμα βραδιάς'}{editor && !windowMin ? ' (μόνο εσύ το αλλάζεις)' : ''}</h2>
         <span style={{ color: C.dim, fontSize: 13 }}>{doneCount}/{cues.length} έγιναν</span>
         <div style={{ flex: 1 }} />
         <div style={{ padding: '6px 12px', borderRadius: 999, fontWeight: 800, fontSize: 13, background: auto ? '#dcfce7' : '#e5e7eb' }}>
@@ -138,6 +141,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
 
       {/* Λίστα */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}>
+        {!visible.length && <div style={{ color: C.dim, padding: 10 }}>{cues.length ? '🏁 Τελείωσε το πρόγραμμα.' : 'Δεν υπάρχει ακόμα πρόγραμμα.'}</div>}
         {visible.map((c) => {
           const st = c.status;
           const color = st === 'done' ? C.green : st === 'failed' ? C.red : st === 'skipped' ? C.dim : st === 'running' ? C.amber : C.text;
@@ -154,7 +158,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
                 </div>
               </div>
               <div style={{ fontSize: 11, color: C.dim }}>{dayLabel(c.at)}</div>
-              {st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={async () => { if (c.kind !== 'push' || (await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`))) run(c); }} style={btn('#f3f4f6', { padding: '6px 10px' })}>▶</button>}
+              {editor && st !== 'running' && st !== 'done' && <button title="Τρέξε τώρα" onClick={async () => { if (c.kind !== 'push' || (await ask(`Στέλνω σε ΟΛΑ τα κινητά:\n${c.payload?.title}\n${c.payload?.body}`))) run(c); }} style={btn('#f3f4f6', { padding: '6px 10px' })}>▶</button>}
               {editor && <button title="Αλλαγή" onClick={() => openEdit(c)} style={btn('#f3f4f6', { padding: '6px 10px' })}>✏️</button>}
               {editor && st !== 'pending' && <button title="Ξανά σε αναμονή" onClick={async () => { await post({ action: 'reset', id: c.id }); load(); }} style={btn('#f3f4f6', { padding: '6px 10px' })}>↺</button>}
               {editor && <button title="Σβήσιμο" onClick={async () => { if (await ask('Σβήνω αυτή τη γραμμή;')) { await post({ action: 'delete', id: c.id }); load(); } }} style={btn('#f3f4f6', { padding: '6px 10px' })}>🗑</button>}
@@ -163,7 +167,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
         })}
       </div>
       <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => setShowAll(!showAll)} style={btn('#f3f4f6')}>{showAll ? 'Μόνο τα επόμενα' : `Όλο το πρόγραμμα (${cues.length})`}</button>
+        <button onClick={() => setShowAll(!showAll)} style={btn('#f3f4f6')}>{showAll ? (windowMin ? '⬆ Μόνο η επόμενη ώρα' : 'Μόνο τα επόμενα') : windowMin ? `⬇ Δες περισσότερα${more > 0 ? ` (${more} ακόμα)` : ''} · όλο το πρόγραμμα` : `Όλο το πρόγραμμα (${cues.length})`}</button>
         {editor && <button onClick={() => openEdit()} style={btn(C.blue)}>➕ Νέα γραμμή</button>}
       </div>
 

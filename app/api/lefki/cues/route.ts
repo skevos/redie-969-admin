@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
   const s = await requireAdmin(req);
   if (s instanceof NextResponse) return s;
   const db = getSupabaseAdmin();
+  if (req.nextUrl.searchParams.get('stats')) return gameStats(db);
   const [{ data: cues, error }, { data: cfg }, { data: presets }, { data: sponsors }] = await Promise.all([
     db.from('lefki_cues').select('id, at, kind, label, payload, status, result, done_at, run_by, slot, sponsor_id').order('at', { ascending: true }).order('id', { ascending: true }),
     db.from('lefki_config').select('auto_enabled, updated_at, updated_by').eq('id', 1).maybeSingle(),
@@ -172,4 +173,37 @@ export async function POST(req: NextRequest) {
   }
 
   return jsonError('Unknown action', 400);
+}
+
+// 📊 Στατιστικά ανά παιχνίδι (tab «Παιχνίδια») + κατάσταση chat (tab «Push & Chat»). Μόνο ανάγνωση.
+async function gameStats(db: any) {
+  const since10 = new Date(Date.now() - 10 * 60000).toISOString();
+  const [{ data: cues }, { data: chat }, { count: chat10 }, { data: clicks }] = await Promise.all([
+    db.from('lefki_cues').select('id, kind, status, done_at, slot, sponsor_id, metric, payload').not('slot', 'is', null).eq('status', 'done'),
+    db.from('chat_config').select('is_chat_open, auto_mode, slow_seconds').eq('id', 1).maybeSingle(),
+    db.from('chat_messages').select('id', { count: 'exact', head: true }).gte('created_at', since10),
+    db.from('lefki_clicks').select('sponsor_id').limit(20000),
+  ]);
+  const clicksBySp: Record<number, number> = {};
+  for (const c of clicks || []) if (c.sponsor_id) clicksBySp[c.sponsor_id] = (clicksBySp[c.sponsor_id] || 0) + 1;
+  const out: Record<number, { participants: number; pushSent: number; clicks: number; kind: string }> = {};
+  for (const c of (cues || []) as any[]) {
+    const o = (out[c.slot] ||= { participants: 0, pushSent: 0, clicks: 0, kind: '' });
+    if (c.sponsor_id) o.clicks = clicksBySp[c.sponsor_id] || 0;
+    const m = c.metric || {};
+    if (c.kind === 'push') o.pushSent += Number(m.sent) || 0;
+    try {
+      if (c.kind === 'poll_start') {
+        const pid = Number(m.poll_id || c.payload?.poll_id);
+        if (pid) { const { count } = await db.from('poll_votes').select('id', { count: 'exact', head: true }).eq('poll_id', pid).gte('created_at', c.done_at); o.participants += count || 0; o.kind = 'votes'; }
+      } else if (c.kind === 'form_open' && (m.form_id || c.payload?.form_id)) {
+        const { data: rows } = await db.from('song_requests').select('device_id').eq('form_id', m.form_id || c.payload?.form_id).gte('created_at', m.opened_at || c.done_at).limit(5000);
+        o.participants += new Set((rows || []).map((r: any) => r.device_id || Math.random())).size; o.kind = 'form';
+      } else if (c.kind === 'moment_start' && m.moment_id) {
+        const { data: mo } = await db.from('presence_moments').select('claims_count').eq('id', m.moment_id).maybeSingle();
+        o.participants += Number(mo?.claims_count) || 0; o.kind = 'moment';
+      }
+    } catch {}
+  }
+  return NextResponse.json({ slots: out, chat: { open: !!chat?.is_chat_open, auto: chat?.auto_mode !== false, slow: Number(chat?.slow_seconds) || 0, last10: chat10 || 0 } });
 }
