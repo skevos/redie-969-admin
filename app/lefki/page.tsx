@@ -84,8 +84,12 @@ export default function LefkiPage() {
       setTrack({ title: j?.title || '', source: j?.source || '', ok: r.ok });
     } catch { setTrack({ title: '', source: '', ok: false }); }
     try {
-      const { count } = await supabase.from('active_listeners').select('id', { count: 'exact', head: true });
-      setListeners(typeof count === 'number' ? count : null);
+      // Ίδιος αριθμός με το chat της εφαρμογής και το Studio Chat: «Βάση» (Content) + ακροατές τώρα
+      const [{ count }, { data: st }] = await Promise.all([
+        supabase.from('active_listeners').select('id', { count: 'exact', head: true }),
+        supabase.from('settings').select('listener_count_base').eq('id', 1).maybeSingle(),
+      ]);
+      setListeners(typeof count === 'number' ? count + (Number((st as any)?.listener_count_base) || 0) : null);
     } catch {}
   }, []);
   useEffect(() => { loadLive(); const t = setInterval(loadLive, 15000); return () => clearInterval(t); }, [loadLive]);
