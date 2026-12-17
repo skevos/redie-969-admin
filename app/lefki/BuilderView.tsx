@@ -54,13 +54,14 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
   const [huntCard, setHuntCard] = useState(true);
   // 🧪 Δοκιμή παιχνιδιού
   const [testAsk, setTestAsk] = useState<number | null>(null);
+  const [askName, setAskName] = useState('');
   const [testing, setTesting] = useState<{ slot: number; name: string; until: number } | null>(null);
   const [testRes, setTestRes] = useState<{ name: string; ok: boolean; steps: { label: string; ok: boolean; result: string }[] } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => { if (!testing) return; const t = setInterval(() => setTick((x) => x + 1), 500); return () => clearInterval(t); }, [testing]);
   async function runTest(slot: number, gname: string) {
     if (testing) return;
-    if (testAsk !== slot) { setTestAsk(slot); return; }
+    if (testAsk !== slot) { setTestAsk(slot); setAskName(gname); setDelAsk(null); return; }
     setTestAsk(null); setTestRes(null);
     const seconds = 30;
     setTesting({ slot, name: gname, until: Date.now() + seconds * 1000 + 4000 });
@@ -199,7 +200,7 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
     } finally { setBusy(false); }
   }
   async function remove(slot: number, label: string) {
-    if (delAsk !== slot) { setDelAsk(slot); setMsg({ t: `Πάτα ξανά το 🗑 για να σβηστεί το «${label}»` }); return; }
+    if (delAsk !== slot) { setDelAsk(slot); setAskName(label); setTestAsk(null); return; }
     setDelAsk(null);
     const r = await fetch('/api/lefki/builder', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', slot }) });
     const j = await r.json().catch(() => ({}));
@@ -369,19 +370,52 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
             <button disabled={busy || !!clash} onClick={create} style={btn(clash ? '#e5e7eb' : C.green, clash ? '#6b7280' : 'white', { width: '100%', marginTop: 12, fontSize: 18, padding: 16 })}>{busy ? '…' : '✅ Φτιάξε το παιχνίδι'}</button>
           </div>
 
-          {(testing || testRes || testAsk !== null) && (
-            <div style={{ ...card, borderColor: testing ? '#7c3aed' : testRes ? (testRes.ok ? C.green : C.red) : '#7c3aed', borderWidth: 2 }}>
-              <h2 style={h2}>🧪 Δοκιμή παιχνιδιού</h2>
-              {testAsk !== null && !testing && <div style={{ color: C.dim, fontSize: 14 }}>Πάτα ξανά το 🧪 για να ξεκινήσει. Το παιχνίδι θα φανεί <b>30″</b> στην εφαρμογή (σε όσους την έχουν ανοιχτή), <b>push δεν στέλνεται</b> (μόνο έλεγχος) και μετά όλα γυρίζουν όπως ήταν. Άνοιξε την εφαρμογή στο κινητό σου!</div>}
-              {testing && <div style={{ fontSize: 16, fontWeight: 800 }}>⏳ Τρέχει: {testing.name} · δες το στο κινητό σου… {Math.max(0, Math.ceil((testing.until - Date.now()) / 1000))}″<span style={{ display: 'none' }}>{tick}</span></div>}
-              {testRes && (
-                <>
-                  <div style={{ fontWeight: 900, marginBottom: 6, color: testRes.ok ? '#166534' : '#b91c1c' }}>{testRes.ok ? '✅ Όλα δούλεψαν' : '⚠️ Κάτι θέλει διόρθωση'} · {testRes.name}</div>
-                  <div style={{ display: 'grid', gap: 4 }}>
-                    {testRes.steps.map((x, i) => <div key={i} style={{ fontSize: 13, padding: '6px 8px', borderRadius: 8, background: x.ok ? '#ecfdf5' : '#fef2f2' }}>{x.ok ? '✅' : '❌'} <b>{x.label}</b> · {x.result}</div>)}
+          {/* 🪟 Επιβεβαίωση / δοκιμή / αποτέλεσμα: πάντα ΜΠΡΟΣΤΑ στην οθόνη, όπου κι αν είσαι στη σελίδα */}
+          {(testing || testRes || testAsk !== null || delAsk !== null) && (
+            <div onClick={() => { if (!testing) { setTestAsk(null); setDelAsk(null); setTestRes(null); } }} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+              <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: 18, padding: 20, width: 'min(560px, 100%)', maxHeight: '88vh', overflowY: 'auto', border: `3px solid ${delAsk !== null ? C.red : testing ? '#7c3aed' : testRes ? (testRes.ok ? C.green : C.red) : '#7c3aed'}`, color: C.text }}>
+                {delAsk !== null && (
+                  <>
+                    <div style={{ fontSize: 20, fontWeight: 900, marginBottom: 8 }}>🗑 Σβήνω το παιχνίδι;</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>«{askName}»</div>
+                    <div style={{ color: C.dim, marginBottom: 16 }}>Φεύγουν όλες οι γραμμές του από το πρόγραμμα. Δεν γυρίζει πίσω.</div>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button onClick={() => remove(delAsk, askName)} style={btn(C.red, 'white', { flex: 1, fontSize: 18, padding: 16 })}>🗑 ΝΑΙ, σβήσ’ το</button>
+                      <button onClick={() => setDelAsk(null)} style={btn('#e5e7eb', '#374151', { flex: 1, fontSize: 18, padding: 16 })}>Άκυρο</button>
+                    </div>
+                  </>
+                )}
+                {testAsk !== null && !testing && delAsk === null && (
+                  <>
+                    <div style={{ fontSize: 20, fontWeight: 900, marginBottom: 8 }}>🧪 Δοκιμή παιχνιδιού</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>«{askName}»</div>
+                    <div style={{ color: C.dim, marginBottom: 16 }}>Το παιχνίδι θα φανεί <b>30″</b> στην εφαρμογή (σε όσους την έχουν ανοιχτή), <b>push δεν στέλνεται</b> (μόνο έλεγχος) και μετά όλα γυρίζουν όπως ήταν. Άνοιξε την εφαρμογή στο κινητό σου!</div>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button onClick={() => runTest(testAsk, askName)} style={btn('#7c3aed', 'white', { flex: 1, fontSize: 18, padding: 16 })}>🧪 ΞΕΚΙΝΑ τη δοκιμή</button>
+                      <button onClick={() => setTestAsk(null)} style={btn('#e5e7eb', '#374151', { flex: 1, fontSize: 18, padding: 16 })}>Άκυρο</button>
+                    </div>
+                  </>
+                )}
+                {testing && (
+                  <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                    <div style={{ fontSize: 44 }}>⏳</div>
+                    <div style={{ fontSize: 20, fontWeight: 900 }}>Τρέχει η δοκιμή</div>
+                    <div style={{ fontWeight: 700, margin: '6px 0' }}>{testing.name}</div>
+                    <div style={{ fontSize: 34, fontWeight: 900, color: '#7c3aed' }}>{Math.max(0, Math.ceil((testing.until - Date.now()) / 1000))}″<span style={{ display: 'none' }}>{tick}</span></div>
+                    <div style={{ color: C.dim }}>Δες το στο κινητό σου. Μην κλείσεις τη σελίδα.</div>
                   </div>
-                </>
-              )}
+                )}
+                {testRes && !testing && testAsk === null && delAsk === null && (
+                  <>
+                    <div style={{ fontSize: 20, fontWeight: 900, marginBottom: 8, color: testRes.ok ? '#166534' : '#b91c1c' }}>{testRes.ok ? '✅ Όλα δούλεψαν' : '⚠️ Κάτι θέλει διόρθωση'}</div>
+                    <div style={{ fontWeight: 700, marginBottom: 8 }}>{testRes.name}</div>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      {testRes.steps.map((x, i) => <div key={i} style={{ fontSize: 14, padding: '8px 10px', borderRadius: 8, background: x.ok ? '#ecfdf5' : '#fef2f2' }}>{x.ok ? '✅' : '❌'} <b>{x.label}</b> · {x.result}</div>)}
+                    </div>
+                    <button onClick={() => setTestRes(null)} style={btn('#e5e7eb', '#374151', { width: '100%', marginTop: 14, fontSize: 17, padding: 14 })}>Κλείσιμο</button>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
@@ -396,8 +430,8 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
                     <span style={{ fontWeight: 900, width: 44 }}>{hhmm(g.at)}</span>
                     <span>{icon}</span>
                     <span style={{ flex: 1, minWidth: 0 }}><b>{g.cue.payload?.game}</b> <span style={{ color: C.dim, fontSize: 13 }}>· {g.cue.sponsor_name || (g.slot === 6 ? 'όλοι οι χορηγοί' : '⚠️ χωρίς χορηγό')}</span></span>
-                    {!started && <button disabled={!!testing} onClick={() => runTest(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Δοκιμή" style={btn(testAsk === g.slot ? '#7c3aed' : '#f5f3ff', testAsk === g.slot ? 'white' : '#6d28d9', { padding: '6px 10px' })}>{testAsk === g.slot ? 'Πάτα ξανά 🧪' : '🧪'}</button>}
-                    {!started && <button onClick={() => remove(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Σβήσιμο" style={btn(delAsk === g.slot ? C.red : '#fee2e2', delAsk === g.slot ? 'white' : '#b91c1c', { padding: '6px 10px' })}>{delAsk === g.slot ? 'Σίγουρα; 🗑' : '🗑'}</button>}
+                    {!started && <button disabled={!!testing} onClick={() => runTest(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Δοκιμή" style={btn(testAsk === g.slot ? '#7c3aed' : '#f5f3ff', testAsk === g.slot ? 'white' : '#6d28d9', { padding: '6px 10px' })}>🧪</button>}
+                    {!started && <button onClick={() => remove(g.slot, `${hhmm(g.at)} ${g.cue.payload?.game}`)} title="Σβήσιμο" style={btn(delAsk === g.slot ? C.red : '#fee2e2', delAsk === g.slot ? 'white' : '#b91c1c', { padding: '6px 10px' })}>🗑</button>}
                   </div>
                 );
               })}
