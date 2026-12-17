@@ -1,6 +1,7 @@
 'use client';
 // 🧩 Φτιάξε παιχνίδι: χορηγός + παιχνίδι + πού θα φαίνεται → όλες οι γραμμές του προγράμματος μαζί.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type Sp = { id: number; name: string; prize: string | null; link_url: string | null; chat_text?: string | null; air_line?: string | null; logo_url?: string | null };
 type Cue = { id: number; at: string; kind: string; label: string | null; payload: any; raw_payload?: any; status: string; slot: number | null; sponsor_id: number | null; sponsor_name?: string | null };
@@ -371,7 +372,7 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
           </div>
 
           {/* 🪟 Επιβεβαίωση / δοκιμή / αποτέλεσμα: πάντα ΜΠΡΟΣΤΑ στην οθόνη, όπου κι αν είσαι στη σελίδα */}
-          {(testing || testRes || testAsk !== null || delAsk !== null) && (
+          {(testing || testRes || testAsk !== null || delAsk !== null) && typeof document !== 'undefined' && createPortal(
             <div onClick={() => { if (!testing) { setTestAsk(null); setDelAsk(null); setTestRes(null); } }} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
               <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: 18, padding: 20, width: 'min(560px, 100%)', maxHeight: '88vh', overflowY: 'auto', border: `3px solid ${delAsk !== null ? C.red : testing ? '#7c3aed' : testRes ? (testRes.ok ? C.green : C.red) : '#7c3aed'}`, color: C.text }}>
                 {delAsk !== null && (
@@ -416,7 +417,8 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
                   </>
                 )}
               </div>
-            </div>
+            </div>,
+            document.body
           )}
 
           <div style={card}>
