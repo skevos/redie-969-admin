@@ -13,7 +13,7 @@ const CAT: Record<PlanItem['cat'], { icon: string; label: string; color: string 
   mention: { icon: '📣', label: 'ΑΝΑΦΟΡΑ', color: '#64748b' },
   open: { icon: '❓', label: 'ΕΚΚΡΕΜΕΙ', color: '#d97706' },
 };
-const tier = (a: number) => (a >= 400 ? { t: '💎 400€', bg: '#e0e7ff', fg: '#3730a3' } : a >= 100 ? { t: '🥇 ΧΡΥΣΟΣ', bg: '#fef3c7', fg: '#92400e' } : a >= 30 ? { t: '🥈 30€', bg: '#f1f5f9', fg: '#334155' } : { t: 'δωρεάν', bg: '#f9fafb', fg: '#6b7280' });
+const tier = (a: number) => (a >= 400 ? { t: '💎 PLATINUM', bg: '#e0e7ff', fg: '#3730a3' } : a >= 100 ? { t: '🥇 GOLD', bg: '#fef3c7', fg: '#92400e' } : a >= 30 ? { t: '🥈 SILVER', bg: '#f1f5f9', fg: '#334155' } : { t: 'ΑΝΑΦΟΡΑ', bg: '#f9fafb', fg: '#6b7280' });
 const startOf = (p: PlanItem) => p.at || (p.time ? p.time.slice(0, 5) : '99:99');
 
 type Slot = { n: number; at: string; name: string; sponsorId: number | null };
@@ -117,7 +117,7 @@ export default function PlanList({ slots, sponsors, editor, openSlot, hhmm }: { 
                 {row('ΝΙΚΗΤΕΣ', p.winners)}
                 {row('ΥΠΕΥΘΥΝΟΣ', p.owner)}
                 {row('INSTAGRAM', p.link ? <a href={p.link} target="_blank" rel="noreferrer" style={{ color: C.blue }}>{p.link.replace(/^https:\/\/(www\.)?/, '')}</a> : '')}
-                {editor && row('ΠΑΚΕΤΟ', p.amount ? `${p.amount}€` : 'δωρεάν')}
+                {row('ΠΑΚΕΤΟ', tier(p.amount).t)}
                 {editor && row('ΣΗΜΕΙΩΣΕΙΣ', p.notes)}
               </div>
             </div>
