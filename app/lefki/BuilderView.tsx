@@ -274,7 +274,8 @@ export default function BuilderView({ embedded = false }: { embedded?: boolean }
               {mode !== 'hunt' && <div>
                 <span style={lab}>ΔΙΑΡΚΕΙΑ</span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {[2, 3, 5, 10, 15].map((m) => <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', minutes === m ? 'white' : '#374151', { padding: '8px 10px' })}>{m}′</button>)}
+                  {[2, 3, 5, 10, 15, 20, 25].map((m) => <button key={m} onClick={() => setMinutes(m)} style={btn(minutes === m ? C.blue : '#f3f4f6', minutes === m ? 'white' : '#374151', { padding: '8px 10px' })}>{m}′</button>)}
+                  <input aria-label="Λεπτά" type="number" min={2} max={30} value={minutes} onChange={(e) => setMinutes(Math.max(2, Math.min(30, Number(e.target.value) || 2)))} style={{ ...input, width: 64, padding: '8px 6px' }} />
                 </div>
               </div>}
             </div>

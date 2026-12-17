@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
   if ((mode === 'quiz' || mode === 'poll') && (!question || options.length < 2)) return jsonError('Γράψε την ερώτηση και τουλάχιστον 2 απαντήσεις', 400);
   if (mode === 'quiz' && (!answer || !options.includes(answer))) return jsonError('Διάλεξε ποια απάντηση είναι η σωστή', 400);
   if (mode === 'word' && !answer) return jsonError('Γράψε τη μυστική λέξη', 400);
-  if (mode === 'number' && (!question || !answer || isNaN(Number(answer.replace(',', '.'))))) return jsonError('Γράψε την ερώτηση και τον σωστό αριθμό', 400);
+  if (mode === 'number' && (!question || (answer && isNaN(Number(answer.replace(',', '.')))))) return jsonError('Γράψε την ερώτηση (ο σωστός αριθμός μπαίνει και αργότερα, στην κλήρωση)', 400);
   const winners = Math.max(1, Math.min(500, Number(g.winners) || 10));
   const clues: string[] = (Array.isArray(g.clues) ? g.clues : []).map(t).filter(Boolean).slice(0, 8);
   const every = Math.max(3, Math.min(60, Number(g.every) || 10));
@@ -277,7 +277,7 @@ export async function POST(req: NextRequest) {
   const winnerNote =
     mode === 'quiz' ? `🎟 Στην ΚΛΗΡΩΣΗ πάνω-πάνω πάτα τη σωστή απάντηση (${answer}), μετά «Τράβα νικητή» και πες στον αέρα: «Κερδίζει ο/η … ! Ευχαριστούμε τον [χορηγός]!»`
     : mode === 'word' ? `🎟 Στην ΚΛΗΡΩΣΗ γράψε τη λέξη «${answer}», πάτα «Τράβα νικητή» και πες στον αέρα: «Κερδίζει ο/η … ! Ευχαριστούμε τον [χορηγός]!»`
-    : mode === 'number' ? `🎟 Στην ΚΛΗΡΩΣΗ γράψε τον αριθμό ${answer}, πάτα «Βρες τον πιο κοντινό» και πες στον αέρα το όνομα: «Ευχαριστούμε τον [χορηγός]!»`
+    : mode === 'number' ? `🎟 Στην ΚΛΗΡΩΣΗ γράψε τον ${answer ? `αριθμό ${answer}` : 'σωστό αριθμό (ρώτα το μαγαζί)'}, πάτα «Βρες τον πιο κοντινό» και πες στον αέρα το όνομα: «Ευχαριστούμε τον [χορηγός]!»`
     : mode === 'poll' ? `🏆 Δες ποιο κέρδισε (Τώρα γίνεται) και πες το στον αέρα: «Ευχαριστούμε τον [χορηγός]!»`
     : mode === 'moment' ? `🏆 Πες στον αέρα: «Οι ${winners} νικητές δείχνουν τον κωδικό τους στο [χορηγός] και παίρνουν το δώρο!»`
     : `🎟 Πάτα «Τράβα νικητή» στην ΚΛΗΡΩΣΗ και πες στον αέρα το όνομα: «Ευχαριστούμε τον [χορηγός]!»`;
