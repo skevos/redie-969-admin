@@ -12,6 +12,7 @@ import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
 import Raffle, { RaffleGame } from './Raffle';
 import GameSheet from './GameSheet';
 import BuilderView from './BuilderView';
+import PlanList from './PlanList';
 
 type TabKey = 'live' | 'games' | 'push' | 'build';
 const TABS: { k: TabKey; label: string }[] = [
@@ -661,6 +662,7 @@ export default function LefkiPage() {
           </div>
         )}
 
+            <PlanList slots={slots as any} sponsors={sponsors as any} editor={editor} openSlot={(n) => setSheetSlot(n)} hhmm={hhmm} />
           </div>
           <div className="lk-stack">
             {!manualOpen ? <button onClick={() => setManualOpen(true)} style={btn('#f3f4f6', { width: '100%' })}>🔧 Χειροκίνητος έλεγχος (μόνο αν σου το πει ο Σκεύος)</button> : (
