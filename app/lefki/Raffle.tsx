@@ -8,7 +8,10 @@ type Entry = { id: number; created_at: string; device_id: string | null; answers
 const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
 const btn = (bg: string, extra?: React.CSSProperties): React.CSSProperties => ({ padding: '12px 16px', borderRadius: 12, border: 'none', background: bg, color: (({'#f3f4f6':'#374151','#e5e7eb':'#374151','#fef3c7':'#92400e','#fee2e2':'#b91c1c','#dcfce7':'#166534'} as Record<string,string>)[bg] || 'white'), fontWeight: 800, fontSize: 15, cursor: 'pointer', ...extra });
 const input: React.CSSProperties = { width: '100%', padding: '12px 14px', borderRadius: 10, border: `1px solid ${C.line}`, background: '#f9fafb', color: C.text, fontSize: 18, boxSizing: 'border-box' };
-const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const norm = (s: string) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ς/g, 'σ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Σωστή απάντηση: στο κουίζ ίδια με την επιλογή· στη λέξη αρκεί να ΠΕΡΙΕΧΕΙ τη λέξη-κλειδί
+// (π.χ. σωστή «μασκα» → περνάνε «μάσκα», «η μάσκα θαλάσσης», «ΜΑΣΚΑ»)
+const isRight = (ans: string, t: string, mode: string) => { const a = norm(ans); return !!t && (mode === 'word' ? a.includes(t) : a === t); };
 const pick = (e: Entry, re: RegExp) => (e.answers || []).find((a) => re.test(a.label || ''))?.value || '';
 
 export type RaffleGame = { formId: number; openedAt: string; mode: 'word' | 'quiz' | 'number' | 'raffle'; game: string; sponsor: string | null; prize: string | null; options?: string[]; sponsorId?: number | null; sponsorHasLink?: boolean; answer?: string | null; winnerText?: string | null };
@@ -40,7 +43,7 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
     const rows = [['Ώρα', 'Όνομα', 'Τηλέφωνο', 'Απάντηση', 'Σωστή']];
     for (const e of uniq) {
       const ans = pick(e, g.mode === 'number' ? /αριθμ/i : ansRe);
-      rows.push([new Date(e.created_at).toLocaleTimeString('el-GR', { hour12: false }), pick(e, /όνομα/i), pick(e, /τηλ/i), ans, t && (g.mode === 'word' || g.mode === 'quiz') ? (norm(ans) === t ? 'ΝΑΙ' : 'όχι') : '']);
+      rows.push([new Date(e.created_at).toLocaleTimeString('el-GR', { hour12: false }), pick(e, /όνομα/i), pick(e, /τηλ/i), ans, t && (g.mode === 'word' || g.mode === 'quiz') ? (isRight(ans, t, g.mode) ? 'ΝΑΙ' : 'όχι') : '']);
     }
     const csv = '\ufeff' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
     const a = document.createElement('a');
@@ -57,7 +60,7 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
   }, [entries]);
 
   const valid = useMemo(() => {
-    if (g.mode === 'word' || g.mode === 'quiz') { const t = norm(target); return t ? uniq.filter((e) => norm(pick(e, ansRe)) === t) : []; }
+    if (g.mode === 'word' || g.mode === 'quiz') { const t = norm(target); return t ? uniq.filter((e) => isRight(pick(e, ansRe), t, g.mode)) : []; }
     return uniq;
   }, [uniq, target, g.mode]);
 
@@ -110,7 +113,7 @@ export default function Raffle({ g, say, ask }: { g: RaffleGame; say: (m: string
         </div>
       )}
       {(g.mode === 'word' || g.mode === 'number') && (
-        <input style={{ ...input, marginBottom: 10 }} placeholder={g.mode === 'word' ? 'Η σωστή λέξη' : 'Ο σωστός αριθμός'} inputMode={g.mode === 'number' ? 'decimal' : 'text'} value={target} onChange={(e) => { setTarget(e.target.value); setWinner(null); }} />
+        <input style={{ ...input, marginBottom: 10 }} placeholder={g.mode === 'word' ? 'Η σωστή λέξη (αρκεί η λέξη-κλειδί, π.χ. μασκα)' : 'Ο σωστός αριθμός'} inputMode={g.mode === 'number' ? 'decimal' : 'text'} value={target} onChange={(e) => { setTarget(e.target.value); setWinner(null); }} />
       )}
       <button onClick={downloadCsv} style={btn('#f3f4f6', { width: '100%', fontSize: 14, marginBottom: 8 })}>📥 Κατέβασε τη λίστα (Excel)</button>
       <button onClick={draw} style={btn(C.green, { width: '100%', fontSize: 19, padding: '16px' })}>{winner ? '🎲 Ξανά κλήρωση' : g.mode === 'number' ? '🏆 Βρες τον πιο κοντινό' : '🎲 Τράβα νικητή'}</button>
