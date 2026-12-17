@@ -1,6 +1,7 @@
 'use client';
 // 🔎 Πλήρης αναφορά ενός παιχνιδιού: ποιος χορηγός, πού εμφανίζεται, τι έγινε ήδη (τικάρει ζωντανά).
 import { useCallback, useEffect, useState } from 'react';
+import Portal from './Portal';
 import { supabase } from '../lib/supabase';
 
 type Cue = { id: number; at: string; kind: string; label: string | null; payload: any; status: string; result: string | null; done_at: string | null; slot?: number | null; sponsor_id?: number | null; sponsor_name?: string | null };
@@ -79,7 +80,7 @@ export default function GameSheet({ slot, final, cues, sponsors, onClose }: { sl
     </div>
   );
 
-  return (
+  return (<Portal>
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 70, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 18, padding: 20, width: 'min(640px, 100%)', marginTop: 20, color: C.text }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
@@ -157,5 +158,5 @@ export default function GameSheet({ slot, final, cues, sponsors, onClose }: { sl
         )}
       </div>
     </div>
-  );
+  </Portal>);
 }

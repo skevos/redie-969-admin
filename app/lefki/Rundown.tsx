@@ -4,6 +4,7 @@
 // Μόνο ο owner ανοίγει/κλείνει το «Αυτόματο» (τότε ο server τρέχει κάθε γραμμή στην ώρα της).
 
 import { useState } from 'react';
+import Portal from './Portal';
 
 export type Cue = {
   id: number; at: string; kind: string; label: string | null; payload: any;
@@ -172,7 +173,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
       </div>
 
       {/* Φόρμα γραμμής (owner/admin) */}
-      {edit && (
+      {edit && (<Portal>
         <div style={{ position: 'fixed', inset: 0, background: '#000a', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => setEdit(null)}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, width: 'min(560px, 100%)', display: 'grid', gap: 10 }}>
             <h3 style={{ margin: 0 }}>{edit.id ? '✏️ Αλλαγή γραμμής' : '➕ Νέα γραμμή'}</h3>
@@ -224,7 +225,7 @@ export default function Rundown({ now, polls, fx, say, ask, cues, auto, owner, r
             </div>
           </div>
         </div>
-      )}
+      </Portal>)}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // Πατάς πάνω → όλες οι πληροφορίες. Αν το παιχνίδι έχει στηθεί, ανοίγει και η πλήρης αναφορά του.
 
 import { useMemo, useState } from 'react';
+import Portal from './Portal';
 import { PLAN, PlanItem } from './plan';
 
 const C = { card: '#ffffff', line: '#e5e7eb', text: '#111827', dim: '#6b7280', red: '#dc2626', green: '#22c55e', amber: '#f59e0b', blue: '#3b82f6' };
@@ -77,7 +78,7 @@ export default function PlanList({ slots, sponsors, editor, openSlot, hhmm }: { 
             <div style={{ flex: 1, fontWeight: 600, overflowWrap: 'anywhere' }}>{v}</div>
           </div>
         );
-        return (
+        return (<Portal>
           <div onClick={() => setOpen(null)} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 70, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
             <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, borderRadius: 18, padding: 20, width: 'min(620px, 100%)', marginTop: 20, color: C.text }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
@@ -122,7 +123,7 @@ export default function PlanList({ slots, sponsors, editor, openSlot, hhmm }: { 
               </div>
             </div>
           </div>
-        );
+        </Portal>);
       })()}
     </div>
   );

@@ -6,6 +6,7 @@
 // Ο χειριστής (ρόλος 'operator') βλέπει ΜΟΝΟ αυτή τη σελίδα (proxy.ts).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Portal from './Portal';
 import { adminDb } from '../lib/adminDb';
 import { supabase } from '../lib/supabase';
 import Rundown, { Cue, KIND, describe, hhmm, needsFix } from './Rundown';
@@ -408,7 +409,7 @@ export default function LefkiPage() {
   async function startSlotGame(c: any) {
     const t = gameType(c);
     if (c.status === 'done' && !editor) { say('Αυτό το παιχνίδι έχει ήδη παιχτεί.', true); return; }
-    if (!(await ask(`Ξεκινάω τώρα:\n\n${t.icon} ${t.label}\n${c.payload?.game || ''}${c.sponsor_name ? ` · από ${c.sponsor_name}` : ''}`))) return;
+    if (!(await ask(`⚠️ ΖΩΝΤΑΝΑ στην εφαρμογή (ΟΧΙ δοκιμή):\n\n${t.icon} ${t.label}\n${c.payload?.game || ''}${c.sponsor_name ? ` · από ${c.sponsor_name}` : ''}\n\nΓια δοκιμή: 🧩 Φτιάξε → 🧪`))) return;
     const { ok, j } = await postCue({ action: 'run', id: c.id, again: c.status !== 'pending' });
     say(ok ? `✅ ${j.result}` : `❌ ${j.result || j.error || 'Δεν έγινε'}`, !ok);
     loadCues(); loadPolls(); loadAnn();
@@ -924,7 +925,7 @@ export default function LefkiPage() {
 
       {sheetSlot !== null && <GameSheet slot={sheetSlot} final={isFinalSlot(sheetSlot)} cues={cues as any} sponsors={sponsors} onClose={() => setSheetSlot(null)} />}
 
-      {dlg && (
+      {dlg && (<Portal>
         <div onClick={() => answer(false)} style={{ position: 'fixed', inset: 0, background: '#000b', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, border: `2px solid ${C.red}`, borderRadius: 18, padding: 22, width: 'min(480px, 100%)' }}>
             <div style={{ whiteSpace: 'pre-line', fontSize: 18, fontWeight: 800, marginBottom: 18 }}>{dlg.msg}</div>
@@ -934,12 +935,12 @@ export default function LefkiPage() {
             </div>
           </div>
         </div>
-      )}
-      {toast && (
+      </Portal>)}
+      {toast && (<Portal>
         <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: toast.bad ? '#dc2626' : '#16a34a', color: 'white', padding: '12px 18px', borderRadius: 12, fontWeight: 800, zIndex: 50, boxShadow: '0 8px 30px #0008', maxWidth: '90vw' }}>
           {toast.msg}
         </div>
-      )}
+      </Portal>)}
     </main>
     </>
   );
